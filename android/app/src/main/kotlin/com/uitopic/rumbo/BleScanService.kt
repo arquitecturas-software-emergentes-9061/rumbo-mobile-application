@@ -36,6 +36,7 @@ class BleScanService : Service() {
     private var scanner: BluetoothLeScanner? = null
     private var scanning = false
     private var discovery = false
+    private var navigation = false
     private var running = false
     private var windowResults = 0
     private var referenceLocation = ""
@@ -81,7 +82,8 @@ class BleScanService : Service() {
         if (running) return START_NOT_STICKY
 
         discovery = intent?.action == ACTION_DISCOVER
-        if (!discovery && intent?.action != ACTION_CAPTURE) {
+        navigation = intent?.action == ACTION_NAVIGATION
+        if (!discovery && !navigation && intent?.action != ACTION_CAPTURE) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -94,7 +96,21 @@ class BleScanService : Service() {
 
         try {
             startForeground(NOTIFICATION_ID, buildNotification())
-            if (!discovery) {
+            if (navigation) {
+                scanFilters = intent?.getStringArrayListExtra("beaconIdentities").orEmpty().distinct().map { identity ->
+                    val parts = identity.split('/')
+                    require(parts.size == 3) { "Identidad de baliza inválida." }
+                    val uuid = UUID.fromString(parts[0])
+                    val major = parts[1].toInt()
+                    val minor = parts[2].toInt()
+                    require(major in 0..65535 && minor in 0..65535)
+                    val data = java.nio.ByteBuffer.allocate(22).put(0x02.toByte()).put(0x15.toByte())
+                        .putLong(uuid.mostSignificantBits).putLong(uuid.leastSignificantBits)
+                        .putShort(major.toShort()).putShort(minor.toShort()).array()
+                    ScanFilter.Builder().setManufacturerData(0x004C, data, ByteArray(data.size) { 0xFF.toByte() }).build()
+                }
+                require(scanFilters.isNotEmpty()) { "No hay balizas registradas para navegar." }
+            } else if (!discovery) {
                 referenceLocation = intent?.getStringExtra("referenceLocation")?.trim().orEmpty()
                 condition = intent?.getStringExtra("condition")?.trim().orEmpty()
                 runId = UUID.randomUUID().toString()
@@ -164,14 +180,16 @@ class BleScanService : Service() {
                 return
             }
             val settings = ScanSettings.Builder()
-                .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
+                .setScanMode(if (navigation) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_BALANCED)
                 .setReportDelay(0L)
                 .build()
             windowResults = 0
             scanner!!.startScan(scanFilters, settings, scanCallback)
             scanning = true
             BleScanBus.updateStatus(if (discovery) "discovering" else "scanning")
-            handler.postDelayed({ finishWindow() }, if (discovery) DISCOVERY_MS else SCAN_MS)
+            if (!navigation) {
+                handler.postDelayed({ finishWindow() }, if (discovery) DISCOVERY_MS else SCAN_MS)
+            }
         } catch (error: SecurityException) {
             BleScanBus.updateStatus("permissionsDenied", "Permiso BLE revocado: ${error.message}")
             stopSelf()
@@ -200,6 +218,10 @@ class BleScanService : Service() {
     private fun handleResult(result: ScanResult) {
         if (!running || !scanning) return
         val now = System.currentTimeMillis()
+        if (!hasScanPermissions()) {
+            fail("Permiso BLE revocado.")
+            return
+        }
         val deviceId = result.device.address ?: return
         val name = result.scanRecord?.deviceName.orEmpty()
         val manufacturerData = manufacturerDataHex(result)
@@ -207,9 +229,14 @@ class BleScanService : Service() {
 
         if (now - (lastEmittedAt[deviceId] ?: 0L) >= EVENT_INTERVAL_MS) {
             lastEmittedAt[deviceId] = now
-            BleScanBus.observation(deviceId, name, result.rssi, now, manufacturerData)
+            val ageNanos = (android.os.SystemClock.elapsedRealtimeNanos() - result.timestampNanos)
+                .coerceAtLeast(0)
+            val observed = if (navigation && result.timestampNanos > 0) {
+                now - TimeUnit.NANOSECONDS.toMillis(ageNanos)
+            } else now
+            BleScanBus.observation(deviceId, name, result.rssi, observed, manufacturerData)
         }
-        if (discovery || now - (lastRecordedAt[deviceId] ?: 0L) < SAMPLE_INTERVAL_MS) return
+        if (discovery || navigation || now - (lastRecordedAt[deviceId] ?: 0L) < SAMPLE_INTERVAL_MS) return
 
         lastRecordedAt[deviceId] = now
         val rssi = result.rssi
@@ -359,6 +386,7 @@ class BleScanService : Service() {
     companion object {
         const val ACTION_DISCOVER = "com.uitopic.rumbo.ble.DISCOVER"
         const val ACTION_CAPTURE = "com.uitopic.rumbo.ble.CAPTURE"
+        const val ACTION_NAVIGATION = "com.uitopic.rumbo.ble.NAVIGATION"
         const val ACTION_STOP = "com.uitopic.rumbo.ble.STOP"
         const val CSV_FILE = "rumbo_rssi_reference_v2.csv"
         private const val PREFERENCES = "rumbo_ble_capture"
@@ -369,9 +397,16 @@ class BleScanService : Service() {
         private const val SAMPLE_INTERVAL_MS = 500L
         private const val EVENT_INTERVAL_MS = 500L
         private val reserved = AtomicBoolean(false)
+        private val stopCallbacks = mutableListOf<() -> Unit>()
 
         fun reserveStart(): Boolean = reserved.compareAndSet(false, true)
-        fun releaseStart() { reserved.set(false) }
+        fun afterStop(callback: () -> Unit) { stopCallbacks.add(callback) }
+        fun releaseStart() {
+            reserved.set(false)
+            val callbacks = stopCallbacks.toList()
+            stopCallbacks.clear()
+            callbacks.forEach { it() }
+        }
         fun isReserved(): Boolean = reserved.get()
     }
 }
