@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:rumbo_mobile_application/injections.dart';
 import 'package:rumbo_mobile_application/navigation/application/indoor_navigation_cubit.dart';
 import 'indoor_navigation_view.dart';
+import '../../../domain/repositories/site_map_repository.dart';
 import '../../../domain/entities/destination.dart';
 
 import 'package:flutter/foundation.dart';
@@ -22,6 +23,7 @@ class RouteScreen extends StatelessWidget {
         child: IndoorNavigationView(
           navigation: serviceLocator<IndoorNavigationCubit>(),
           destination: destination,
+          siteMaps: serviceLocator<SiteMapRepository>(),
         ),
       ),
       if (kDebugMode)
