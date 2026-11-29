@@ -48,13 +48,23 @@ class PublishedRoute {
     required this.modelVersionId,
     required List<RouteNode> nodes,
     List<double?> legMeters = const [],
+    List<String?> linkIds = const [],
+    List<String?> legKinds = const [],
   }) : nodes = List.unmodifiable(nodes),
-       legMeters = List.unmodifiable(legMeters) {
+       legMeters = List.unmodifiable(legMeters),
+       linkIds = List.unmodifiable(linkIds),
+       legKinds = List.unmodifiable(legKinds) {
     if (nodes.isEmpty) throw const FormatException('Ruta sin nodos.');
   }
   final String siteId, modelVersionId;
   final List<RouteNode> nodes;
   final List<double?> legMeters;
+
+  /// Published connection used by each leg, in route order, when the API reports it.
+  final List<String?> linkIds;
+
+  /// Connection type of each leg (CORRIDOR, DOORWAY, STAIRS, RAMP, ELEVATOR).
+  final List<String?> legKinds;
 
   double? remainingMeters(int nodeIndex) {
     if (legMeters.length != nodes.length - 1 ||

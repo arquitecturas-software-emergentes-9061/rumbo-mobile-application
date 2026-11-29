@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import '../../../domain/entities/destination.dart';
@@ -8,15 +7,22 @@ import '../../../application/indoor_navigation_cubit.dart';
 import '../../../domain/entities/indoor_navigation.dart';
 import '../../../infrastructure/data_sources/ar_platform_bridge.dart';
 import '../../../infrastructure/data_sources/navigation_ar_coordinator.dart';
+import '../../../domain/entities/indoor_site_map.dart';
+import '../../../domain/repositories/site_map_repository.dart';
+import '../../widgets/indoor_map_view.dart';
 
 class IndoorNavigationView extends StatefulWidget {
   const IndoorNavigationView({
     required this.navigation,
     this.destination,
+    this.siteMaps,
     super.key,
   });
   final IndoorNavigationCubit navigation;
   final Destination? destination;
+
+  /// Approved geometry for the 2D map; without it the route is not drawn.
+  final SiteMapRepository? siteMaps;
   @override
   State<IndoorNavigationView> createState() => _IndoorNavigationViewState();
 }
@@ -26,6 +32,83 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
   final _ar = const ArPlatformBridge();
   late final NavigationArCoordinator _coordinator;
   bool _avoidStairs = false;
+  IndoorSiteMap? _map;
+  String? _mapFor, _mapError;
+  bool _loadingMap = false;
+
+  /// Loads the published model once per site and model version of the route.
+  void _ensureMap(PublishedRoute? route) {
+    final repository = widget.siteMaps;
+    if (route == null || repository == null) return;
+    final key = '${route.siteId}|${route.modelVersionId}';
+    if (_mapFor == key) return;
+    _mapFor = key;
+    _loadingMap = true;
+    _mapError = null;
+    repository
+        .load(route.siteId)
+        .then(
+          (map) {
+            if (!mounted || _mapFor != key) return;
+            setState(() {
+              _map = map;
+              _loadingMap = false;
+            });
+          },
+          onError: (Object _) {
+            if (!mounted || _mapFor != key) return;
+            setState(() {
+              _loadingMap = false;
+              _mapError =
+                  'No pudimos cargar el plano publicado para dibujar la ruta.';
+            });
+          },
+        );
+  }
+
+  Widget _mapSection(IndoorNavigationState state) {
+    final route = state.route!;
+    final map = _map;
+    if (map != null &&
+        map.siteId == route.siteId &&
+        map.modelVersionId == route.modelVersionId) {
+      return IndoorMapView(
+        map: map,
+        route: route,
+        position: state.position,
+        segmentIndex: state.progress?.segmentIndex,
+        showPosition: state.canGuide,
+        invalid: state.routeInvalid,
+      );
+    }
+    if (_loadingMap) {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: Text('Cargando el plano publicado…')),
+      );
+    }
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _mapError ??
+                  'El mapa 2D no está disponible para esta ruta. '
+                      'Sigue las indicaciones de texto.',
+            ),
+            if (widget.siteMaps != null)
+              TextButton(
+                onPressed: () => setState(() => _mapFor = null),
+                child: const Text('Reintentar mapa'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -57,6 +140,7 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
   ) => BlocBuilder<IndoorNavigationCubit, IndoorNavigationState>(
     bloc: widget.navigation,
     builder: (context, state) {
+      _ensureMap(state.route);
       final color = Theme.of(context).colorScheme;
       final meters = state.canGuide
           ? state.route?.remainingMeters(state.progress?.nodeIndex ?? 0)
@@ -176,13 +260,8 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
                   ),
                 ),
               ),
-            SizedBox(
-              height: 320,
-              child: Semantics(
-                label: 'Mapa de la ruta publicada en el piso actual',
-                child: CustomPaint(painter: IndoorRoutePainter(state)),
-              ),
-            ),
+            _mapSection(state),
+            const SizedBox(height: 8),
             LinearProgressIndicator(value: state.progress?.fraction ?? 0),
             Text('Destino: ${state.target?.name ?? ''}'),
             if (meters != null && meters > 0)
@@ -233,72 +312,4 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
       );
     },
   );
-}
-
-class IndoorRoutePainter extends CustomPainter {
-  IndoorRoutePainter(this.state);
-  final IndoorNavigationState state;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final route = state.route;
-    if (route == null || state.position == null) return;
-    final position = state.position!;
-    final nodes = route.nodes
-        .where(
-          (n) =>
-              n.floorId == position.floorId &&
-              n.planVersionId == position.planVersionId,
-        )
-        .toList();
-    if (nodes.isEmpty) return;
-    final xs = [...nodes.map((n) => n.x), position.x],
-        ys = [...nodes.map((n) => n.y), position.y];
-    final minX = xs.reduce(math.min), minY = ys.reduce(math.min);
-    final width = math.max(1.0, xs.reduce(math.max) - minX),
-        height = math.max(1.0, ys.reduce(math.max) - minY);
-    final scale = math.min(
-      (size.width - 40) / width,
-      (size.height - 40) / height,
-    );
-    Offset point(double x, double y) =>
-        Offset(20 + (x - minX) * scale, 20 + (y - minY) * scale);
-    final paint = Paint()
-      ..color = state.routeInvalid ? Colors.grey : const Color(0xFF3658E8)
-      ..strokeWidth = 5
-      ..strokeCap = StrokeCap.round;
-    for (var i = 0; i < route.nodes.length - 1; i++) {
-      final a = route.nodes[i], b = route.nodes[i + 1];
-      if (a.floorId != position.floorId ||
-          b.floorId != position.floorId ||
-          a.planVersionId != position.planVersionId ||
-          b.planVersionId != position.planVersionId) {
-        continue;
-      }
-      paint.strokeWidth = i == state.progress?.segmentIndex ? 8 : 4;
-      canvas.drawLine(point(a.x, a.y), point(b.x, b.y), paint);
-    }
-    for (final n in nodes) {
-      canvas.drawCircle(point(n.x, n.y), 5, paint);
-    }
-    final last = route.nodes.last;
-    if (last.floorId == position.floorId &&
-        last.planVersionId == position.planVersionId) {
-      canvas.drawCircle(
-        point(last.x, last.y),
-        10,
-        Paint()..color = Colors.green,
-      );
-    }
-    if (state.canGuide) {
-      canvas.drawCircle(
-        point(position.x, position.y),
-        9,
-        Paint()..color = Colors.orange,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant IndoorRoutePainter oldDelegate) =>
-      oldDelegate.state != state;
 }

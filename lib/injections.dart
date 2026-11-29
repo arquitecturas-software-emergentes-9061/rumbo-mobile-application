@@ -27,6 +27,8 @@ import 'iam/infrastructure/secure_session_storage.dart';
 import 'iam/infrastructure/session_repository_impl.dart';
 import 'iam/presentation/session_cubit.dart';
 import 'planning/domain/published_model_repository.dart';
+import 'navigation/domain/repositories/site_map_repository.dart';
+import 'navigation/infrastructure/repositories/published_site_map_repository.dart';
 import 'planning/infrastructure/published_model_repository_impl.dart';
 import 'planning/application/published_model_sync_service.dart';
 import 'planning/presentation/published_model_sync_cubit.dart';
@@ -124,6 +126,10 @@ Future<void> setupDependencies() async {
   );
   serviceLocator.registerLazySingleton<PublishedModelSyncService>(
     () => PublishedModelSyncService(serviceLocator<PublishedModelRepository>()),
+  );
+  serviceLocator.registerLazySingleton<SiteMapRepository>(
+    () =>
+        PublishedSiteMapRepository(serviceLocator<PublishedModelSyncService>()),
   );
   serviceLocator.registerFactory<PublishedModelSyncCubit>(
     () => PublishedModelSyncCubit(serviceLocator<PublishedModelSyncService>()),
