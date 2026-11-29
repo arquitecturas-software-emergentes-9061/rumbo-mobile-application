@@ -208,6 +208,14 @@ class IndoorNavigationHttpRepository implements IndoorNavigationRepository {
           links.length,
           (i) => (links[i]['distanceMeters'] as num?)?.toDouble(),
         ),
+        linkIds: List<String?>.generate(
+          links.length,
+          (i) => links[i]['linkId'] as String?,
+        ),
+        legKinds: List<String?>.generate(
+          links.length,
+          (i) => links[i]['type'] as String?,
+        ),
       );
     } catch (_) {
       throw const NavigationFailure(

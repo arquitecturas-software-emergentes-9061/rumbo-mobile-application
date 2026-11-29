@@ -390,7 +390,12 @@ void main() {
             },
           ],
           'links': [
-            {'fromNodeId': 'a', 'toNodeId': 'b'},
+            {
+              'linkId': 'l1',
+              'fromNodeId': 'a',
+              'toNodeId': 'b',
+              'type': 'ELEVATOR',
+            },
           ],
         }),
         200,
@@ -400,7 +405,10 @@ void main() {
       client,
       ApiConfiguration(baseUrl: Uri.parse('https://example.test')),
     );
-    expect((await repo.route(target, fix('a'))).nodes.length, 2);
+    final route = await repo.route(target, fix('a'));
+    expect(route.nodes.length, 2);
+    expect(route.linkIds, ['l1']);
+    expect(route.legKinds, ['ELEVATOR']);
     expect(await repo.resolve('site', []), null);
   });
   test(
