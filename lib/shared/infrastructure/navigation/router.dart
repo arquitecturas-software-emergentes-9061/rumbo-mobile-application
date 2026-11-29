@@ -1,3 +1,4 @@
+import 'package:rumbo_mobile_application/communications/presentation/notifications_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'dart:async';
 import '../../../navigation/application/indoor_navigation_cubit.dart';
@@ -131,6 +132,14 @@ GoRouter buildRouter(SessionFacade session) => GoRouter(
                     ? state.extra as Destination
                     : null,
               ),
+            ),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/notifications',
+              builder: (context, state) => const NotificationsScreen(),
             ),
           ],
         ),
