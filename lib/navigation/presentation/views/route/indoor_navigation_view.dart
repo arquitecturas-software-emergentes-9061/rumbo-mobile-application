@@ -250,6 +250,10 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
                 ),
               ),
             ),
+          if (state.mode == GuidanceMode.fallback) ...[
+            const SizedBox(height: 16),
+            ArPausedBanner(message: state.message),
+          ],
           if (state.route != null) ...[
             if (state.routeInvalid)
               const Card(
@@ -267,27 +271,13 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
             if (meters != null && meters > 0)
               Text('${meters.ceil()} m restantes según la ruta'),
             if (_ar.isSupportedPlatform)
-              FilledButton.icon(
+              ArRetryButton(
+                retry: state.mode == GuidanceMode.fallback,
                 onPressed: widget.navigation.canOpenAr
                     ? _coordinator.open
                     : null,
-                icon: const Icon(Icons.view_in_ar),
-                label: Text(
-                  state.mode == GuidanceMode.fallback
-                      ? 'Volver a AR'
-                      : 'Ver en AR',
-                ),
               ),
           ],
-          if (state.mode == GuidanceMode.fallback)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(16),
-                child: Text(
-                  'Continuamos en 2D. Se conservan tu destino y recorrido. Para AR necesitas recuperar y alinear la referencia espacial.',
-                ),
-              ),
-            ),
           if (state.sessionId.isNotEmpty) ...[
             TextButton(
               onPressed: () async {
@@ -311,5 +301,86 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
         ],
       );
     },
+  );
+}
+
+/// Continuity notice shown when the AR guide pauses and the 2D map takes over.
+class ArPausedBanner extends StatelessWidget {
+  const ArPausedBanner({required this.message, super.key});
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border.all(color: scheme.primary),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.videocam_off_outlined, color: scheme.primary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'AR en pausa',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      message.isEmpty
+                          ? 'La cámara no puede seguir tu entorno. Continúas con el mapa 2D.'
+                          : message,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Se conservan tu destino y tu recorrido.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Opens AR, or offers to retry it after a pause; explains when it is not ready.
+class ArRetryButton extends StatelessWidget {
+  const ArRetryButton({required this.retry, this.onPressed, super.key});
+  final bool retry;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      FilledButton.icon(
+        onPressed: onPressed,
+        icon: const Icon(Icons.view_in_ar),
+        label: Text(retry ? 'Reintentar AR' : 'Ver en AR'),
+      ),
+      if (onPressed == null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'Disponible cuando el seguimiento sea estable.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+    ],
   );
 }
