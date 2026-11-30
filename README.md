@@ -46,8 +46,19 @@ Para probar IAM desde Flutter Web con el backend local, inicia la API y usa un p
 flutter run -d chrome --web-port=4200 --dart-define=RUMBO_API_BASE_URL=http://localhost:8080
 ```
 
-Web utiliza `http://localhost:8080` por defecto si no se define la URL y el emulador Android usa `http://10.0.2.2:8080` en debug. El backend local permite por defecto el origen web `http://localhost:4200`. Si se usa otro host o puerto, agrégalo a `CORS_ALLOWED_ORIGINS`. El directorio remoto carga destinos publicados con el token del paciente. Consulta [la guía de validación](docs/sprint2_navigation_validation.md) para preparar la sede y probar BLE y AR.
+Web utiliza `http://localhost:8080` por defecto si no se define la URL y el emulador Android usa `http://10.0.2.2:8080` en debug. Las builds de release (el APK que se instala) usan por defecto el API de producción `https://rumbo-api-demo.onrender.com`. El backend local permite por defecto el origen web `http://localhost:4200`. Si se usa otro host o puerto, agrégalo a `CORS_ALLOWED_ORIGINS`. El directorio remoto carga destinos publicados con el token del paciente. Consulta [la guía de validación](docs/sprint2_navigation_validation.md) para preparar la sede y probar BLE y AR.
 
 ## Próximos pasos
 
 Agregar cada historia dentro de su contexto, empezando por entidades y contratos del dominio, luego aplicación, adaptadores de infraestructura y BLoC/pantallas. La captura BLE Android de Fase 1 y el análisis RSSI compartido de Fase 2 ya están incorporados. La captura iOS, la resolución de posición productiva, AR, FCM y el almacenamiento de sesión se abordarán en sus work items correspondientes.
+
+## APK para demos y entrevistas
+
+Con la exportación de Unity en `../rumbo-ar-unity/Builds/Android/unityLibrary` (sin ella el APK no incluye AR):
+
+```bash
+flutter build apk --release
+```
+
+El archivo queda en `build/app/outputs/flutter-apk/app-release.apk` y apunta al API de producción. Súbelo como `rumbo-ar.apk` a la release de GitHub de la versión; la landing enlaza a `releases/latest/download/rumbo-ar.apk`.
+
