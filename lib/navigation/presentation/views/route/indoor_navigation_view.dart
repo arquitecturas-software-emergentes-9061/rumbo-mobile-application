@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
+import 'package:go_router/go_router.dart';
 import '../../../domain/entities/destination.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../application/indoor_navigation_cubit.dart';
@@ -10,6 +10,8 @@ import '../../../infrastructure/data_sources/navigation_ar_coordinator.dart';
 import '../../../domain/entities/indoor_site_map.dart';
 import '../../../domain/repositories/site_map_repository.dart';
 import '../../widgets/indoor_map_view.dart';
+import '../../widgets/arrival_confirmation_sheet.dart';
+import '../../widgets/map_origin_picker.dart';
 
 class IndoorNavigationView extends StatefulWidget {
   const IndoorNavigationView({
@@ -28,13 +30,46 @@ class IndoorNavigationView extends StatefulWidget {
 }
 
 class _IndoorNavigationViewState extends State<IndoorNavigationView> {
-  final _site = TextEditingController(), _destination = TextEditingController();
   final _ar = const ArPlatformBridge();
   late final NavigationArCoordinator _coordinator;
-  bool _avoidStairs = false;
   IndoorSiteMap? _map;
   String? _mapFor, _mapError;
   bool _loadingMap = false;
+  bool _choosingOrigin = false;
+
+  Future<void> _chooseOrigin(IndoorNavigationState state) async {
+    final repository = widget.siteMaps;
+    final target = state.target;
+    if (repository == null || target == null || _choosingOrigin) return;
+    setState(() => _choosingOrigin = true);
+    try {
+      final map = await repository.load(target.siteId);
+      if (!mounted || widget.navigation.state.sessionId != state.sessionId) {
+        return;
+      }
+      final selected = await showModalBottomSheet<(FloorMap, MapPoint)>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => MapOriginPicker(map: map, destinationId: target.nodeId),
+      );
+      if (!mounted ||
+          selected == null ||
+          widget.navigation.state.sessionId != state.sessionId) {
+        return;
+      }
+      await widget.navigation.confirmMapOrigin(map, selected.$1, selected.$2);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudo cargar el plano publicado. Reintenta.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _choosingOrigin = false);
+    }
+  }
 
   /// Loads the published model once per site and model version of the route.
   void _ensureMap(PublishedRoute? route) {
@@ -112,25 +147,40 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
   @override
   void initState() {
     super.initState();
-    _site.text = widget.destination?.siteId ?? '';
-    _destination.text = widget.destination?.nodeId ?? '';
     _coordinator = NavigationArCoordinator(widget.navigation, _ar);
+    _startAfterDestinationSelection();
   }
 
   @override
   void didUpdateWidget(covariant IndoorNavigationView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.destination != oldWidget.destination) {
-      _site.text = widget.destination?.siteId ?? '';
-      _destination.text = widget.destination?.nodeId ?? '';
+      _startAfterDestinationSelection();
     }
+  }
+
+  void _startAfterDestinationSelection() {
+    if (widget.destination?.nodeId == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _startDestination();
+    });
+  }
+
+  void _startDestination() {
+    final destination = widget.destination;
+    final site = destination?.siteId;
+    final node = destination?.nodeId;
+    if (destination == null || site == null || node == null) return;
+    unawaited(
+      widget.navigation.start(
+        NavigationTarget(siteId: site, nodeId: node, name: destination.name),
+      ),
+    );
   }
 
   @override
   void dispose() {
     _coordinator.dispose();
-    _site.dispose();
-    _destination.dispose();
     super.dispose();
   }
 
@@ -142,6 +192,33 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
     builder: (context, state) {
       _ensureMap(state.route);
       final color = Theme.of(context).colorScheme;
+      final destinationName = widget.destination?.name ?? state.target?.name;
+      if (state.arrived && destinationName != null) {
+        return ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            Icon(Icons.check_circle, size: 64, color: color.primary),
+            const SizedBox(height: 16),
+            Semantics(
+              liveRegion: true,
+              header: true,
+              child: Text(
+                'Llegaste a $destinationName',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+            ),
+            const SizedBox(height: 24),
+            FilledButton(
+              onPressed: () => widget.navigation.stop(),
+              child: const Text('Finalizar recorrido'),
+            ),
+          ],
+        );
+      }
+      final hasSelectedDestination =
+          widget.destination?.siteId != null &&
+          widget.destination?.nodeId != null;
       final meters = state.canGuide
           ? state.route?.remainingMeters(state.progress?.nodeIndex ?? 0)
           : null;
@@ -152,6 +229,7 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
             'Tu recorrido',
             style: Theme.of(context).textTheme.headlineSmall,
           ),
+          if (destinationName != null) Text('Destino: $destinationName'),
           const SizedBox(height: 16),
           Card(
             child: Padding(
@@ -169,7 +247,10 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
                   const SizedBox(height: 12),
                   Text(switch (state.quality) {
                     LocationQuality.searching => 'Buscando tu ubicación',
-                    LocationQuality.located => 'Ubicación detectada',
+                    LocationQuality.located =>
+                      state.position?.userConfirmed == true
+                          ? 'Punto de partida confirmado'
+                          : 'Ubicación detectada',
                     LocationQuality.lowConfidence => 'Ubicación no confiable',
                     LocationQuality.signalLost => 'Señal perdida',
                     LocationQuality.error => 'No pudimos localizarte',
@@ -189,56 +270,18 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
               (widget.destination?.nodeId != null &&
                   state.target?.nodeId != widget.destination?.nodeId)) ...[
             const SizedBox(height: 16),
-            const Text(
-              'Selecciona un destino del directorio para comenzar. Necesitamos reconocer tu ubicación antes de guiarte.',
-            ),
-            if (kDebugMode) ...[
-              TextField(
-                controller: _site,
-                decoration: const InputDecoration(
-                  labelText: 'Identificador de sede',
-                ),
-              ),
-              TextField(
-                controller: _destination,
-                decoration: const InputDecoration(
-                  labelText: 'Nodo destino publicado',
-                ),
-              ),
-              SwitchListTile(
-                title: const Text('Evitar escaleras'),
-                value: _avoidStairs,
-                onChanged: (v) => setState(() => _avoidStairs = v),
-              ),
-            ],
             FilledButton.icon(
-              icon: const Icon(Icons.bluetooth_searching),
-              label: const Text('Buscar mi ubicación'),
-              onPressed: () {
-                if (_site.text.trim().isEmpty ||
-                    _destination.text.trim().isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Selecciona un destino con sede y nodo publicados.',
-                      ),
-                    ),
-                  );
-                  return;
-                }
-                unawaited(
-                  widget.navigation.start(
-                    NavigationTarget(
-                      siteId: _site.text.trim(),
-                      nodeId: _destination.text.trim(),
-                      name: widget.destination?.name ?? 'Destino seleccionado',
-                      preferences: MobilityPreferences(
-                        avoidStairs: _avoidStairs,
-                      ),
-                    ),
-                  ),
-                );
-              },
+              icon: Icon(
+                hasSelectedDestination ? Icons.my_location : Icons.search,
+              ),
+              label: Text(
+                hasSelectedDestination
+                    ? 'Buscar mi ubicación'
+                    : 'Elegir destino',
+              ),
+              onPressed: hasSelectedDestination
+                  ? _startDestination
+                  : () => context.go('/search'),
             ),
           ],
           if (state.routeInvalid && !state.recalculating)
@@ -254,6 +297,23 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
             const SizedBox(height: 16),
             ArPausedBanner(message: state.message),
           ],
+          if (state.canConfirmArrival && destinationName != null)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.where_to_vote_outlined),
+              label: Text('Ya estoy en $destinationName'),
+              onPressed: () async {
+                final answer = await ArrivalConfirmationSheet.show(
+                  context,
+                  destinationName: destinationName,
+                  detected: false,
+                );
+                if (mounted &&
+                    answer == ArrivalAnswer.finish &&
+                    widget.navigation.state.sessionId == state.sessionId) {
+                  widget.navigation.confirmArrival();
+                }
+              },
+            ),
           if (state.route != null) ...[
             if (state.routeInvalid)
               const Card(
@@ -267,7 +327,6 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
             _mapSection(state),
             const SizedBox(height: 8),
             LinearProgressIndicator(value: state.progress?.fraction ?? 0),
-            Text('Destino: ${state.target?.name ?? ''}'),
             if (meters != null && meters > 0)
               Text('${meters.ceil()} m restantes según la ruta'),
             if (_ar.isSupportedPlatform)
@@ -276,9 +335,25 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
                 onPressed: widget.navigation.canOpenAr
                     ? _coordinator.open
                     : null,
+                unavailableMessage: state.progress?.fraction == 1
+                    ? 'Ya llegaste a tu destino.'
+                    : !state.canGuide
+                    ? 'Esperando una ubicación confiable para abrir la guía AR.'
+                    : 'El plano necesita una escala confirmada para usar AR.',
               ),
           ],
           if (state.sessionId.isNotEmpty) ...[
+            if (widget.siteMaps != null &&
+                (!state.canGuide || state.position?.userConfirmed == true))
+              OutlinedButton.icon(
+                icon: const Icon(Icons.map_outlined),
+                onPressed: _choosingOrigin ? null : () => _chooseOrigin(state),
+                label: Text(
+                  _choosingOrigin
+                      ? 'Cargando plano…'
+                      : 'Confirmar ubicación en el plano',
+                ),
+              ),
             TextButton(
               onPressed: () async {
                 await widget.navigation.relocate();
@@ -359,9 +434,15 @@ class ArPausedBanner extends StatelessWidget {
 
 /// Opens AR, or offers to retry it after a pause; explains when it is not ready.
 class ArRetryButton extends StatelessWidget {
-  const ArRetryButton({required this.retry, this.onPressed, super.key});
+  const ArRetryButton({
+    required this.retry,
+    this.onPressed,
+    this.unavailableMessage = 'Disponible cuando el seguimiento sea estable.',
+    super.key,
+  });
   final bool retry;
   final VoidCallback? onPressed;
+  final String unavailableMessage;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -376,7 +457,7 @@ class ArRetryButton extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Text(
-            'Disponible cuando el seguimiento sea estable.',
+            unavailableMessage,
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall,
           ),

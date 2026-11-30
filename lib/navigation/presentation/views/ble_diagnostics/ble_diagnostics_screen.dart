@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:rumbo_mobile_application/navigation/domain/services/rssi_window_service.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/models/android_ble_session_configuration.dart';
 import 'package:rumbo_mobile_application/navigation/presentation/views/ble_diagnostics/bloc/ble_diagnostics_bloc.dart';
 import 'package:rumbo_mobile_application/navigation/presentation/views/ble_diagnostics/bloc/ble_diagnostics_event.dart';
@@ -21,7 +22,9 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
   final _location = TextEditingController();
   final _condition = TextEditingController();
   final _serviceUuids = TextEditingController();
-  final _advertiserUuid = TextEditingController(text: 'e2c56db5-dffb-48d2-b060-d0f5a71096e0');
+  final _advertiserUuid = TextEditingController(
+    text: 'e2c56db5-dffb-48d2-b060-d0f5a71096e0',
+  );
   final Set<String> _selectedAddresses = {};
   bool _advertisingReference = false;
   bool _advertiserBusy = false;
@@ -137,24 +140,46 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(12),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Emisor BLE de referencia', style: Theme.of(context).textTheme.titleMedium),
-                      const SizedBox(height: 4),
-                      const Text('Modo de prueba Android. Anuncia iBeacon UUID/1/1 por radio; mide RSSI desde otro teléfono.'),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _advertiserUuid,
-                        enabled: !_advertisingReference && !_advertiserBusy,
-                        decoration: const InputDecoration(labelText: 'UUID de baliza iBeacon', border: OutlineInputBorder()),
-                      ),
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: _advertiserBusy ? null : _toggleReferenceAdvertiser,
-                        icon: Icon(_advertisingReference ? Icons.stop : Icons.bluetooth),
-                        label: Text(_advertisingReference ? 'Detener emisión' : 'Emitir referencia BLE'),
-                      ),
-                      if (_advertiserMessage.isNotEmpty) SelectableText(_advertiserMessage),
-                    ]),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Emisor BLE de referencia',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Modo de prueba Android. Anuncia iBeacon UUID/1/1 por radio; mide RSSI desde otro teléfono.',
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _advertiserUuid,
+                          enabled: !_advertisingReference && !_advertiserBusy,
+                          decoration: const InputDecoration(
+                            labelText: 'UUID de baliza iBeacon',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: _advertiserBusy
+                              ? null
+                              : _toggleReferenceAdvertiser,
+                          icon: Icon(
+                            _advertisingReference
+                                ? Icons.stop
+                                : Icons.bluetooth,
+                          ),
+                          label: Text(
+                            _advertisingReference
+                                ? 'Detener emisión'
+                                : 'Emitir referencia BLE',
+                          ),
+                        ),
+                        if (_advertiserMessage.isNotEmpty)
+                          SelectableText(_advertiserMessage),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -257,6 +282,13 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                     child: Text('Todavía no hay dispositivos detectados.'),
                   ),
                 ...state.observations.take(40).map((observation) {
+                  final beacon = RssiWindowService.identity(
+                    observation.manufacturerData,
+                  );
+                  final advertisedName = observation.name.trim();
+                  final beaconLabel = beacon == null
+                      ? null
+                      : 'iBeacon · Major ${beacon.major} · Minor ${beacon.minor}';
                   return CheckboxListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
@@ -273,12 +305,17 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                             });
                           },
                     title: Text(
-                      observation.name.isEmpty
-                          ? observation.deviceId
-                          : '${observation.name} · ${observation.deviceId}',
+                      advertisedName.isNotEmpty
+                          ? advertisedName
+                          : beaconLabel ?? 'Dispositivo BLE sin nombre',
                     ),
                     subtitle: Text(
-                      '${observation.rssi} dBm · ${observation.observedAt.toLocal()}',
+                      [
+                        if (advertisedName.isNotEmpty && beaconLabel != null)
+                          beaconLabel,
+                        if (beacon != null) 'UUID ${beacon.uuid}',
+                        'MAC ${observation.deviceId} · ${observation.rssi} dBm',
+                      ].join('\n'),
                     ),
                   );
                 }),

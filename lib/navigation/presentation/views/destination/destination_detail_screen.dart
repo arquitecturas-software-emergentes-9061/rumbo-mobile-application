@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:rumbo_mobile_application/navigation/domain/entities/destination.dart';
-import 'package:rumbo_mobile_application/navigation/presentation/utils/mockup_palette.dart';
+import 'package:rumbo_mobile_application/shared/presentation/utils/ui/theme.dart';
 import 'package:rumbo_mobile_application/navigation/presentation/widgets/navigation_chrome.dart';
 
 /// Detalle del destino elegido, antes de iniciar el guiado (mockup MB-05).
@@ -15,7 +15,7 @@ class DestinationDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final destination = this.destination;
     return Scaffold(
-      backgroundColor: MockupPalette.background,
+      backgroundColor: RumboColors.background,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
@@ -25,13 +25,10 @@ class DestinationDetailScreen extends StatelessWidget {
             TextButton.icon(
               onPressed: () =>
                   context.canPop() ? context.pop() : context.go('/search'),
-              icon: const Icon(
-                Icons.chevron_left,
-                color: MockupPalette.primary,
-              ),
+              icon: const Icon(Icons.chevron_left, color: RumboColors.primary),
               label: const Text(
                 'Volver',
-                style: TextStyle(color: MockupPalette.primary),
+                style: TextStyle(color: RumboColors.primary),
               ),
               style: TextButton.styleFrom(
                 alignment: Alignment.centerLeft,
@@ -54,7 +51,7 @@ class DestinationDetailScreen extends StatelessWidget {
       Container(
         height: 150,
         decoration: BoxDecoration(
-          color: MockupPalette.surface,
+          color: RumboColors.surface,
           borderRadius: BorderRadius.circular(18),
         ),
         child: Column(
@@ -62,7 +59,7 @@ class DestinationDetailScreen extends StatelessWidget {
           children: [
             const Icon(
               Icons.image_outlined,
-              color: MockupPalette.textMuted,
+              color: RumboColors.textSecondary,
               size: 30,
             ),
             const SizedBox(height: 6),
@@ -71,7 +68,7 @@ class DestinationDetailScreen extends StatelessWidget {
                   ? 'Imagen: entrada del Consultorio ${d.room}'
                   : 'Imagen: entrada de ${d.name}',
               style: const TextStyle(
-                color: MockupPalette.textMuted,
+                color: RumboColors.textSecondary,
                 fontSize: 12,
               ),
             ),
@@ -82,7 +79,7 @@ class DestinationDetailScreen extends StatelessWidget {
       const Text(
         'DESTINO',
         style: TextStyle(
-          color: MockupPalette.textMuted,
+          color: RumboColors.textSecondary,
           fontSize: 12,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.8,
@@ -92,7 +89,7 @@ class DestinationDetailScreen extends StatelessWidget {
       Text(
         d.name,
         style: const TextStyle(
-          color: MockupPalette.primary,
+          color: RumboColors.primary,
           fontSize: 24,
           fontWeight: FontWeight.w700,
         ),
@@ -122,12 +119,12 @@ class DestinationDetailScreen extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: MockupPalette.surface,
+            color: RumboColors.surface,
             borderRadius: BorderRadius.circular(16),
           ),
           child: Row(
             children: [
-              const Icon(Icons.schedule, color: MockupPalette.primary),
+              const Icon(Icons.schedule, color: RumboColors.primary),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -138,7 +135,7 @@ class DestinationDetailScreen extends StatelessWidget {
                           ? 'Tiempo estimado: ${d.estimatedMinutes} min (${d.distanceMeters} m)'
                           : 'Tiempo estimado: ${d.estimatedMinutes} min',
                       style: const TextStyle(
-                        color: MockupPalette.primary,
+                        color: RumboColors.primary,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -146,7 +143,7 @@ class DestinationDetailScreen extends StatelessWidget {
                       Text(
                         d.accessibleRouteNote!,
                         style: const TextStyle(
-                          color: MockupPalette.textMuted,
+                          color: RumboColors.textSecondary,
                           fontSize: 12,
                         ),
                       ),
@@ -162,7 +159,7 @@ class DestinationDetailScreen extends StatelessWidget {
         child: FilledButton(
           onPressed: () => context.go('/route', extra: d),
           style: FilledButton.styleFrom(
-            backgroundColor: MockupPalette.primary,
+            backgroundColor: RumboColors.primary,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
             ),
@@ -195,7 +192,7 @@ class _InfoRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: MockupPalette.textMuted, size: 20),
+          Icon(icon, color: RumboColors.textSecondary, size: 20),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -204,14 +201,14 @@ class _InfoRow extends StatelessWidget {
                 Text(
                   label,
                   style: const TextStyle(
-                    color: MockupPalette.textMuted,
+                    color: RumboColors.textSecondary,
                     fontSize: 12,
                   ),
                 ),
                 Text(
                   value,
                   style: const TextStyle(
-                    color: MockupPalette.primary,
+                    color: RumboColors.primary,
                     fontWeight: FontWeight.w500,
                     fontSize: 15,
                   ),
@@ -236,7 +233,7 @@ class _Unavailable extends StatelessWidget {
         'Este destino no está disponible. Vuelve a buscarlo.',
         textAlign: TextAlign.center,
         style: TextStyle(
-          color: MockupPalette.primary,
+          color: RumboColors.primary,
           fontWeight: FontWeight.w600,
         ),
       ),

@@ -11,22 +11,30 @@ enum ArrivalAnswer { finish, notYet }
 /// sheet without answering counts as "Todavía no", so the session is never
 /// ended by accident. The title is announced by screen readers.
 class ArrivalConfirmationSheet extends StatelessWidget {
-  const ArrivalConfirmationSheet({super.key, required this.destinationName});
+  const ArrivalConfirmationSheet({
+    super.key,
+    required this.destinationName,
+    this.detected = true,
+  });
 
   final String destinationName;
+  final bool detected;
 
   /// Shows the sheet and returns the answer.
   static Future<ArrivalAnswer> show(
     BuildContext context, {
     required String destinationName,
+    bool detected = true,
   }) async {
     final answer = await showModalBottomSheet<ArrivalAnswer>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
       backgroundColor: MockupPalette.background,
-      builder: (_) =>
-          ArrivalConfirmationSheet(destinationName: destinationName),
+      builder: (_) => ArrivalConfirmationSheet(
+        destinationName: destinationName,
+        detected: detected,
+      ),
     );
     return answer ?? ArrivalAnswer.notYet;
   }
@@ -52,7 +60,9 @@ class ArrivalConfirmationSheet extends StatelessWidget {
               liveRegion: true,
               header: true,
               child: Text(
-                'Llegaste a $destinationName',
+                detected
+                    ? 'Llegaste a $destinationName'
+                    : '¿Ya estás en $destinationName?',
                 textAlign: TextAlign.center,
                 style: text.titleLarge?.copyWith(
                   color: MockupPalette.primary,
@@ -62,7 +72,9 @@ class ArrivalConfirmationSheet extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              '¿Estás en el lugar? Si es así, terminamos la navegación.',
+              detected
+                  ? '¿Estás en el lugar? Si es así, terminamos la navegación.'
+                  : 'Confirma tu llegada si ya estás en el destino.',
               textAlign: TextAlign.center,
               style: text.bodyMedium?.copyWith(
                 color: MockupPalette.primarySoft,
@@ -75,7 +87,7 @@ class ArrivalConfirmationSheet extends StatelessWidget {
                 minimumSize: const Size.fromHeight(52),
               ),
               onPressed: () => Navigator.of(context).pop(ArrivalAnswer.finish),
-              child: const Text('Sí, terminar'),
+              child: Text(detected ? 'Sí, terminar' : 'Confirmar llegada'),
             ),
             const SizedBox(height: 8),
             OutlinedButton(

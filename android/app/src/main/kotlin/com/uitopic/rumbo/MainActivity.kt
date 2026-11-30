@@ -38,14 +38,14 @@ class MainActivity : FlutterActivity() {
                         } else {
                             RumboArBridge.requestDemo(heading)
                         }
-                        startActivityForResult(Intent(this, unityActivity).apply {
+                        startActivity(Intent(this, unityActivity).apply {
                             addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                             putExtra("rumbo_demo_heading", heading)
                             putExtra("rumbo_navigation", call.method == "openNavigation")
                             if (call.method == "openNavigation") {
                                 putExtra("rumbo_destination", call.argument<String>("destination"))
                             }
-                        }, AR_REQUEST)
+                        })
                         result.success(null)
                     } catch (_: ClassNotFoundException) {
                         RumboArBridge.hideNavigation()
@@ -193,9 +193,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == AR_REQUEST) {
-            RumboArBridge.reportStatus("closed", "returned_to_flutter", java.time.Instant.now().toString())
-        } else if (requestCode == CSV_EXPORT_REQUEST) {
+        if (requestCode == CSV_EXPORT_REQUEST) {
             val result = pendingCsvExport
             val file = pendingCsvFile
             pendingCsvExport = null
@@ -246,7 +244,6 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "com.uitopic.rumbo/ble_scan"
         private const val AR_CHANNEL = "com.uitopic.rumbo/ar"
-        private const val AR_REQUEST = 6103
         private const val CSV_EXPORT_REQUEST = 6104
         private const val AR_CSV_FILE = "rumbo_ar_tracking.csv"
     }

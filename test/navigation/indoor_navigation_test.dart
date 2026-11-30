@@ -9,7 +9,9 @@ import 'package:rumbo_mobile_application/navigation/application/navigation_scan_
 import 'package:rumbo_mobile_application/navigation/domain/entities/beacon_identifier.dart';
 import 'package:rumbo_mobile_application/navigation/domain/entities/ble_observation.dart';
 import 'package:rumbo_mobile_application/navigation/domain/entities/ble_scan_event.dart';
+import 'package:rumbo_mobile_application/navigation/domain/entities/destination.dart';
 import 'package:rumbo_mobile_application/navigation/domain/entities/indoor_navigation.dart';
+import 'package:rumbo_mobile_application/navigation/domain/entities/indoor_site_map.dart';
 import 'package:rumbo_mobile_application/navigation/domain/repositories/indoor_navigation_repository.dart';
 import 'package:rumbo_mobile_application/navigation/domain/services/rssi_window_service.dart';
 import 'package:rumbo_mobile_application/navigation/domain/services/route_tracking_service.dart';
@@ -127,6 +129,85 @@ class ArTransport extends ArPlatformBridge {
 }
 
 void main() {
+  test(
+    'a doorway arrival is automatic after stable fixes at the exact destination',
+    () async {
+      final scanner = Scan();
+      var now = time;
+      final repo = Repository()..pending = Completer<PublishedRoute>();
+      repo.pending!.complete(
+        PublishedRoute(
+          siteId: 'site',
+          modelVersionId: 'v',
+          nodes: const [
+            RouteNode('a', 'f', 'p', 0, 0),
+            RouteNode('b', 'f', 'p', 10, 0),
+          ],
+          legKinds: const ['DOORWAY'],
+        ),
+      );
+      final cubit = IndoorNavigationCubit(repo, scanner, clock: () => now);
+      addTearDown(() async {
+        await cubit.close();
+        await scanner.controller.close();
+      });
+      await cubit.start(target);
+      await cubit.acceptPosition(fix('a', at: now));
+      for (var i = 0; i < 3; i++) {
+        now = now.add(const Duration(seconds: 2));
+        await cubit.acceptPosition(fix('b', at: now));
+        expect(cubit.state.arrived, i == 2);
+      }
+    },
+  );
+
+  test(
+    'a user-confirmed origin uses the published graph when BLE is absent',
+    () async {
+      final repo = Repository(), scanner = Scan();
+      var now = time;
+      final cubit = IndoorNavigationCubit(repo, scanner, clock: () => now);
+      addTearDown(() async {
+        await cubit.close();
+        await scanner.controller.close();
+      });
+      const origin = MapPoint(id: 'a', x: 0, y: 0, type: 'CORRIDOR');
+      final floor = FloorMap(
+        floorId: 'f',
+        planVersionId: 'p',
+        name: 'Piso',
+        width: 50,
+        height: 40,
+        metersPerUnit: .2,
+        points: [origin],
+      );
+      final map = IndoorSiteMap(
+        siteId: 'site',
+        modelVersionId: 'v',
+        floors: [floor],
+        links: const [
+          MapLink(
+            id: 'leg',
+            sourceNodeId: 'a',
+            targetNodeId: 'b',
+            type: 'CORRIDOR',
+            bidirectional: false,
+          ),
+        ],
+      );
+      await cubit.start(target);
+      await cubit.confirmMapOrigin(map, floor, origin);
+      cubit.tick();
+      expect(cubit.state.position?.userConfirmed, isTrue);
+      expect(cubit.state.route?.nodes.first.id, 'a');
+      expect(repo.receivedTarget, same(target));
+      expect(cubit.canOpenAr, isTrue);
+      now = now.add(IndoorNavigationCubit.manualOriginLifetime);
+      cubit.tick();
+      expect(cubit.canOpenAr, isFalse);
+    },
+  );
+
   test(
     'AR receives the real floor segment and returns to the same 2D session',
     () async {
@@ -535,6 +616,44 @@ void main() {
       );
     });
   }
+  testWidgets(
+    'opening a published destination starts location without entering IDs',
+    (tester) async {
+      final scan = Scan();
+      final cubit = IndoorNavigationCubit(
+        Repository(),
+        scan,
+        clock: () => time,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: IndoorNavigationView(
+              navigation: cubit,
+              destination: const Destination(
+                id: 'entry',
+                siteId: 'site',
+                nodeId: 'b',
+                name: 'Baño',
+                kind: DestinationKind.service,
+                floor: 1,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(scan.starts, 1);
+      expect(cubit.state.target?.nodeId, 'b');
+      expect(find.text('Destino: Baño'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() async {
+        await cubit.close();
+        await scan.controller.close();
+      });
+    },
+  );
   testWidgets(
     'location searching, error and low confidence remain visible and accessible',
     (tester) async {

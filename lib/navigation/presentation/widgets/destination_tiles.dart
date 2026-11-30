@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:rumbo_mobile_application/navigation/domain/entities/destination.dart';
-import 'package:rumbo_mobile_application/navigation/presentation/utils/mockup_palette.dart';
+import 'package:rumbo_mobile_application/shared/presentation/utils/ui/theme.dart';
 
 IconData iconForKind(DestinationKind kind) => switch (kind) {
   DestinationKind.specialty => Icons.favorite_border,
@@ -31,17 +31,17 @@ class RecentDestinationTile extends StatelessWidget {
       title: Text(
         destination.name,
         style: const TextStyle(
-          color: MockupPalette.primary,
+          color: RumboColors.primary,
           fontWeight: FontWeight.w500,
         ),
       ),
       subtitle: Text(
         destination.locationLabel,
-        style: const TextStyle(color: MockupPalette.textMuted, fontSize: 12),
+        style: const TextStyle(color: RumboColors.textSecondary, fontSize: 12),
       ),
       trailing: const Icon(
         Icons.arrow_forward,
-        color: MockupPalette.textMuted,
+        color: RumboColors.textSecondary,
         size: 20,
       ),
     );
@@ -70,7 +70,7 @@ class DestinationResultCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: MockupPalette.surface,
+      color: RumboColors.surface,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
@@ -88,7 +88,7 @@ class DestinationResultCard extends StatelessWidget {
                     Text(
                       destination.name,
                       style: const TextStyle(
-                        color: MockupPalette.primary,
+                        color: RumboColors.primary,
                         fontWeight: FontWeight.w600,
                         fontSize: 15,
                       ),
@@ -97,14 +97,14 @@ class DestinationResultCard extends StatelessWidget {
                     Text(
                       _subtitle,
                       style: const TextStyle(
-                        color: MockupPalette.textMuted,
+                        color: RumboColors.textSecondary,
                         fontSize: 12,
                       ),
                     ),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, color: MockupPalette.textMuted),
+              const Icon(Icons.chevron_right, color: RumboColors.textSecondary),
             ],
           ),
         ),
@@ -124,10 +124,10 @@ class _SquareIcon extends StatelessWidget {
       width: 40,
       height: 40,
       decoration: BoxDecoration(
-        color: MockupPalette.background,
+        color: RumboColors.background,
         borderRadius: BorderRadius.circular(10),
       ),
-      child: Icon(icon, color: MockupPalette.textMuted, size: 20),
+      child: Icon(icon, color: RumboColors.textSecondary, size: 20),
     );
   }
 }
