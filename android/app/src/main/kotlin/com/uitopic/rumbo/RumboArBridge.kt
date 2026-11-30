@@ -132,7 +132,12 @@ object RumboArBridge {
         hud?.remove()
         hud = RumboArHud(activity, destination, { event("show_map", "user_requested"); showFlutter() },
             { event("end_navigation", "user_requested"); showFlutter() },
-            { event("recalibrate", "user_requested") })
+            { event("recalibrate", "user_requested") },
+            { event("align_heading", "user_requested") },
+            { event("confirm_door_arrival", "user_requested") })
+        // The Unity activity can be reused after leaving the camera for the map.
+        runCatching { unitySend("PrepareNavigation", "") }
+            .onFailure { event("navigation_error", "navigation_mode_unavailable"); return }
         event("navigation_ready", "android_host")
     }
 
@@ -175,7 +180,7 @@ object RumboArBridge {
     fun send(receiver: String, payload: String) {
         check(live)
         require(receiver in setOf("ReceiveRoute", "ReceivePositionFix", "ReceiveProgress",
-            "InvalidateCalibration") && payload.length <= 524288)
+            "InvalidateCalibration", "ConfirmHeading") && payload.length <= 524288)
         unitySend(receiver, payload)
     }
 
@@ -193,6 +198,7 @@ object RumboArBridge {
     @JvmStatic
     fun reportStatus(state: String, reason: String, timestampUtc: String) {
         handler.post {
+            hud?.onArState(state, reason)
             sink?.success(mapOf("state" to state, "reason" to reason, "timestampUtc" to timestampUtc))
         }
     }

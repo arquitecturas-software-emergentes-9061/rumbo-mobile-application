@@ -43,12 +43,13 @@ class Session {
   late final cubit = IndoorNavigationCubit(repo, scan, clock: () => now);
   late final coordinator = NavigationArCoordinator(cubit, ar);
 
-  Future<void> locate() async {
+  Future<void> locate({bool doorway = false}) async {
     repo.pending = Completer<PublishedRoute>()
       ..complete(
         PublishedRoute(
           siteId: 'site',
           modelVersionId: 'v',
+          legKinds: doorway ? const ['CORRIDOR', 'DOORWAY'] : const [],
           nodes: const [
             RouteNode('a', 'f', 'p', 0, 0),
             RouteNode('m', 'f', 'p', 5, 0),
@@ -98,6 +99,85 @@ class Session {
 }
 
 void main() {
+  testWidgets('a doorway stays active until the visitor confirms arrival', (
+    tester,
+  ) async {
+    final s = Session();
+    await s.locate(doorway: true);
+    await s.openTracking(tester);
+    expect(
+      (s.ar.messages['ReceiveRoute']!.last as Map)['confirmArrivalAtDoor'],
+      isTrue,
+    );
+    s.event({
+      'state': 'calibration_accepted',
+      'reason': 'sessionId=${s.arSession}',
+    });
+    s.event({
+      'state': 'arrived',
+      'reason': 'sessionId=${s.arSession};activeNodeId=b',
+    });
+    await tester.pump();
+    expect(s.cubit.state.arrived, isFalse);
+    s.event({
+      'state': 'door_confirmation_ready',
+      'reason': 'sessionId=${s.arSession};activeNodeId=b',
+    });
+    s.event({'state': 'confirm_door_arrival'});
+    await tester.pump();
+    expect(s.cubit.state.arrived, isTrue);
+    await tester.runAsync(s.dispose);
+  });
+
+  testWidgets(
+    'AR arrival remains visible after returning to 2D and losing BLE',
+    (tester) async {
+      final s = Session();
+      await s.locate();
+      await s.openTracking(tester);
+      s.event({
+        'state': 'calibration_accepted',
+        'reason': 'sessionId=${s.arSession}',
+      });
+      await tester.pump();
+      s.event({
+        'state': 'arrived',
+        'reason': 'sessionId=${s.arSession};activeNodeId=b',
+      });
+      await tester.pump();
+      s.cubit.tick();
+      expect(s.cubit.state.arrived, isTrue);
+      expect(s.cubit.state.mode, GuidanceMode.map);
+      expect(s.cubit.state.message, 'Llegaste a Consulta.');
+      await tester.runAsync(s.dispose);
+    },
+  );
+
+  testWidgets('alignment requires Unity to confirm a matching route origin', (
+    tester,
+  ) async {
+    final s = Session();
+    await s.locate();
+    await s.openTracking(tester);
+    s.event({'state': 'align_heading'});
+    await tester.pump();
+    expect(s.ar.messages['ConfirmHeading'], isNull);
+    s.event({
+      'state': 'heading_alignment_ready',
+      'reason': 'sessionId=${s.arSession}',
+    });
+    s.event({'state': 'align_heading'});
+    await tester.pump();
+    expect(s.ar.messages['ConfirmHeading'], ['']);
+    s.event({
+      'state': 'calibration_accepted',
+      'reason': 'sessionId=${s.arSession}',
+    });
+    await tester.pump();
+    expect(s.cubit.state.spatialReferenceReady, isTrue);
+    await tester.runAsync(s.dispose);
+  });
+
   testWidgets(
     'losing tracking pauses AR and continues in 2D after a grace period',
     (tester) async {

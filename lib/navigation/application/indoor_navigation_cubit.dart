@@ -3,8 +3,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../domain/entities/beacon_identifier.dart';
 import '../domain/entities/ble_scan_event.dart';
 import '../domain/entities/indoor_navigation.dart';
+import '../domain/entities/indoor_site_map.dart';
 import '../domain/repositories/indoor_navigation_repository.dart';
 import '../domain/services/rssi_window_service.dart';
+import '../domain/services/arrival_detection_service.dart';
 import '../domain/services/route_tracking_service.dart';
 import 'navigation_scan_service.dart';
 
@@ -30,6 +32,19 @@ class IndoorNavigationState {
   final RouteProgress? progress;
   final GuidanceMode mode;
   final bool recalculating, routeInvalid, spatialReferenceReady;
+  bool get arrived => progress?.fraction == 1;
+  bool get canConfirmArrival {
+    final nodes = route?.nodes;
+    final reached = progress?.nodeIndex;
+    return !arrived &&
+        !routeInvalid &&
+        !recalculating &&
+        nodes != null &&
+        reached != null &&
+        reached >= nodes.length - 3 &&
+        nodes[reached].floorId == nodes.last.floorId;
+  }
+
   bool get canGuide =>
       quality == LocationQuality.located && route != null && !routeInvalid;
   IndoorNavigationState copy({
@@ -61,6 +76,7 @@ class IndoorNavigationState {
 
 /// One session survives changes between Flutter map and Unity activities.
 class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
+  static const manualOriginLifetime = Duration(seconds: 90);
   IndoorNavigationCubit(
     this.repository,
     this.scanner, {
@@ -80,11 +96,13 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
   final DateTime Function() clock;
   final Duration cooldown, fixLifetime;
   final _tracker = RouteTrackingService();
+  final _doorArrival = ArrivalDetectionService();
   StreamSubscription<BleScanEvent>? _ble;
   Timer? _timer;
   Set<BeaconIdentifier> _inventory = {};
   int _generation = 0, _routeRequest = 0;
   bool _resolving = false, _starting = false;
+  bool _manualOriginUsedInAr = false;
   DateTime? _lastResolution, _lastRouteRequest, _lastArEvent;
 
   Future<void> start(NavigationTarget target) async {
@@ -111,8 +129,9 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
 
   Future<void> relocate() async {
     final target = state.target;
-    if (target == null || _starting) return;
+    if (target == null || _starting || state.arrived) return;
     _starting = true;
+    _manualOriginUsedInAr = true;
     final generation = ++_generation;
     ++_routeRequest;
     _timer?.cancel();
@@ -173,7 +192,7 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
   }
 
   void _onBle(BleScanEvent event) {
-    if (isClosed) return;
+    if (isClosed || state.arrived) return;
     if (event is BleObservationReceived) {
       if (filter.add(event.observation, clock(), _inventory)) {
         unawaited(resolve());
@@ -186,6 +205,7 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
           'unsupported',
           'error',
         }.contains(event.status)) {
+      if (_hasPendingManualOrigin || state.spatialReferenceReady) return;
       deviation.reset();
       emit(
         state.copy(
@@ -201,11 +221,15 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
   }
 
   void tick() {
-    if (isClosed || state.sessionId.isEmpty) return;
+    if (isClosed || state.sessionId.isEmpty || state.arrived) return;
     final samples = filter.snapshot(clock());
     if (state.quality == LocationQuality.error && samples.isEmpty) return;
+    final hasTrackedArReference =
+        state.mode == GuidanceMode.ar && state.spatialReferenceReady;
+    if (_hasPendingManualOrigin) return;
     if ((samples.length < 2 && state.mode != GuidanceMode.ar) ||
-        (state.position != null &&
+        (!hasTrackedArReference &&
+            state.position != null &&
             clock().difference(state.position!.observedAt) > fixLifetime)) {
       deviation.reset();
       emit(
@@ -224,7 +248,9 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
 
   Future<void> resolve() async {
     if (isClosed ||
+        state.arrived ||
         _resolving ||
+        _hasPendingManualOrigin ||
         state.target == null ||
         (_lastResolution != null &&
             clock().difference(_lastResolution!) <
@@ -246,19 +272,28 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
     final generation = _generation;
     try {
       final position = await repository.resolve(state.target!.siteId, signals);
-      if (isClosed || generation != _generation) return;
+      if (isClosed ||
+          state.arrived ||
+          generation != _generation ||
+          _hasPendingManualOrigin) {
+        return;
+      }
       if (position == null) {
         deviation.reset();
+        _doorArrival.reset();
         if (state.mode == GuidanceMode.ar &&
-            state.position != null &&
-            clock().difference(state.position!.observedAt) <= fixLifetime) {
+            (state.spatialReferenceReady ||
+                (state.position != null &&
+                    clock().difference(state.position!.observedAt) <=
+                        fixLifetime))) {
           return;
         }
         emit(
           state.copy(
             quality: LocationQuality.lowConfidence,
             message:
-                'Ubicación no confiable. Falta resolución espacial calibrada para esta sede.',
+                'La señal recibida no coincide con una referencia del plano. '
+                'Ubícate en un punto de referencia y mantén el teléfono quieto unos segundos.',
             mode: GuidanceMode.map,
             spatialReferenceReady: false,
           ),
@@ -273,9 +308,66 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
     }
   }
 
+  bool get _hasPendingManualOrigin {
+    final position = state.position;
+    return position != null &&
+        position.userConfirmed &&
+        !_manualOriginUsedInAr &&
+        clock().difference(position.observedAt) < manualOriginLifetime;
+  }
+
+  Future<void> confirmMapOrigin(
+    IndoorSiteMap map,
+    FloorMap floor,
+    MapPoint point,
+  ) async {
+    final target = state.target;
+    if (isClosed ||
+        state.arrived ||
+        target == null ||
+        target.siteId != map.siteId ||
+        target.nodeId == point.id ||
+        !identical(map.floor(floor.floorId, floor.planVersionId), floor) ||
+        !floor.points.contains(point) ||
+        !map.links.any(
+          (link) =>
+              link.sourceNodeId == point.id ||
+              (link.bidirectional && link.targetNodeId == point.id),
+        )) {
+      return;
+    }
+
+    ++_routeRequest;
+    _manualOriginUsedInAr = false;
+    deviation.reset();
+    emit(
+      IndoorNavigationState(
+        sessionId: state.sessionId,
+        target: target,
+        quality: LocationQuality.located,
+        position: IndoorPosition(
+          siteId: map.siteId,
+          floorId: floor.floorId,
+          nodeId: point.id,
+          modelVersionId: map.modelVersionId,
+          planVersionId: floor.planVersionId,
+          x: point.x,
+          y: point.y,
+          observedAt: clock(),
+          reliable: true,
+          metersPerUnit: floor.metersPerUnit,
+          userConfirmed: true,
+        ),
+        message: 'Ubicación confirmada en el plano.',
+      ),
+    );
+    await recalculate(retry: true);
+  }
+
   Future<void> acceptPosition(IndoorPosition position) async {
     final target = state.target;
     if (isClosed ||
+        state.arrived ||
         target == null ||
         position.siteId != target.siteId ||
         position.observedAt.isAfter(clock().add(const Duration(seconds: 2))) ||
@@ -286,6 +378,7 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
     }
     if (!position.reliable) {
       deviation.reset();
+      _doorArrival.reset();
       emit(
         state.copy(
           quality: LocationQuality.lowConfidence,
@@ -321,9 +414,16 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
       return;
     }
     final progress = _tracker.match(route, position, previous: state.progress);
+    if (route.legKinds.isNotEmpty && route.legKinds.last == 'DOORWAY') {
+      _doorArrival.watch(route);
+      if (_doorArrival.onBle(position).arrived) {
+        _arrive(route.nodes.length - 1);
+        return;
+      }
+      if (progress?.fraction == 1) return;
+    }
     if (progress != null &&
-        (state.mode != GuidanceMode.ar ||
-            progress.nodeIndex >= (state.progress?.nodeIndex ?? 0))) {
+        progress.nodeIndex >= (state.progress?.nodeIndex ?? 0)) {
       emit(
         state.copy(
           progress: progress,
@@ -367,10 +467,12 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
   bool get canOpenAr =>
       state.canGuide &&
       state.progress?.fraction != 1 &&
+      (state.position?.userConfirmed != true || _hasPendingManualOrigin) &&
       (state.position?.metersPerUnit ?? 0) > 0;
 
   void arCalibrated() {
     if (state.mode == GuidanceMode.ar) {
+      _manualOriginUsedInAr = true;
       emit(state.copy(spatialReferenceReady: true));
     }
   }
@@ -383,11 +485,14 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
 
   void returnToMap(String message, {bool fallback = false}) {
     if (state.sessionId.isEmpty) return;
+    if (state.mode == GuidanceMode.ar) _manualOriginUsedInAr = true;
     emit(
       state.copy(
-        mode: fallback ? GuidanceMode.fallback : GuidanceMode.map,
+        mode: fallback && !state.arrived
+            ? GuidanceMode.fallback
+            : GuidanceMode.map,
         spatialReferenceReady: false,
-        message: message,
+        message: state.arrived ? 'Llegaste a ${state.target!.name}.' : message,
       ),
     );
   }
@@ -395,7 +500,8 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
   void acceptArProgress(String nodeId, {required bool arrived}) {
     final route = state.route;
     final position = state.position;
-    if (state.mode != GuidanceMode.ar ||
+    if (state.arrived ||
+        state.mode != GuidanceMode.ar ||
         !state.spatialReferenceReady ||
         route == null ||
         position == null) {
@@ -412,7 +518,7 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
     if (reached < (state.progress?.nodeIndex ?? 0)) return;
     final count = route.nodes.length;
     if (arrived && index == count - 1) {
-      emit(state.copy(progress: RouteProgress(index, index - 1, 1, false)));
+      _arrive(index);
     } else if (reached >= 0 && reached < count - 1) {
       emit(
         state.copy(
@@ -427,8 +533,22 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
     }
   }
 
+  void confirmArrival() {
+    if (state.canConfirmArrival) _arrive(state.route!.nodes.length - 1);
+  }
+
+  void _arrive(int nodeIndex) {
+    emit(
+      state.copy(
+        progress: RouteProgress(nodeIndex, nodeIndex - 1, 1, false),
+        message: 'Llegaste a ${state.target!.name}.',
+      ),
+    );
+  }
+
   Future<void> recalculate({bool retry = false}) async {
-    if (state.target == null ||
+    if (state.arrived ||
+        state.target == null ||
         state.position == null ||
         state.quality != LocationQuality.located ||
         state.recalculating) {
@@ -499,7 +619,7 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
   }
 
   bool tracking(Map<Object?, Object?> event) {
-    if (isClosed || state.sessionId.isEmpty) return false;
+    if (isClosed || state.arrived || state.sessionId.isEmpty) return false;
     if (!{
       'normal',
       'recovered',
@@ -551,7 +671,7 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
   }
 
   void _fail(Object error) {
-    if (!isClosed) {
+    if (!isClosed && !state.arrived) {
       emit(
         state.copy(
           quality: LocationQuality.error,
@@ -576,6 +696,8 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
     _lastResolution = null;
     _lastRouteRequest = null;
     _lastArEvent = null;
+    _doorArrival.reset();
+    _manualOriginUsedInAr = false;
     if (!isClosed) emit(const IndoorNavigationState());
   }
 
