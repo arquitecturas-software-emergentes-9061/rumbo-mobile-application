@@ -146,6 +146,11 @@ class ArrivalDetectionService {
       _clearBle();
       return ArrivalDecision.enRoute;
     }
+    final previous = _lastBleAtDestination;
+    if (previous != null &&
+        position.observedAt.difference(previous) > maximumAge) {
+      _clearBle();
+    }
     _bleSince ??= position.observedAt;
     _bleFixes++;
     _lastBleAtDestination = position.observedAt;

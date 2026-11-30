@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../injections.dart';
 import '../domain/published_indoor_model.dart';
 import 'published_model_sync_cubit.dart';
+import 'published_plan_image.dart';
 
 class PublishedModelsScreen extends StatelessWidget {
   const PublishedModelsScreen({super.key});
@@ -203,16 +204,27 @@ class _PublishedModelsViewState extends State<_PublishedModelsView>
           ),
           child: Semantics(
             label:
-                'Modelo de ${plan.name}. Accesos, conexiones y destinos del mapa oficial.',
+                'Plano de ${plan.name} con sus espacios y destinos publicados.',
             child: ClipRect(
               child: InteractiveViewer(
                 minScale: 1,
                 maxScale: 4,
-                child: CustomPaint(
-                  painter: _ModelPainter(
-                    model,
-                    plan,
-                    Theme.of(context).colorScheme,
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: plan.widthUnits / plan.heightUnits,
+                    child: PublishedPlanImage(
+                      siteId: model.siteId,
+                      modelVersion: model.versionId,
+                      planId: plan.planVersionId,
+                      floorName: plan.name,
+                      fallback: CustomPaint(
+                        painter: _ModelPainter(
+                          model,
+                          plan,
+                          Theme.of(context).colorScheme,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -222,7 +234,7 @@ class _PublishedModelsViewState extends State<_PublishedModelsView>
       ),
       const SizedBox(height: 8),
       const Text(
-        'Amplía el modelo con dos dedos. Los accesos son verdes y los destinos azules.',
+        'Amplía el plano con dos dedos para leer los nombres de los espacios.',
       ),
       const SizedBox(height: 20),
       Text(
@@ -299,27 +311,23 @@ class _ModelPainter extends CustomPainter {
       ))
         node.id: node,
     };
-    paint.color = colors.primary;
-    for (final link in model.connections) {
-      final source = nodes[link.sourceNodeId],
-          target = nodes[link.targetNodeId];
-      if (source != null && target != null) {
-        canvas.drawLine(
-          Offset(source.x, source.y),
-          Offset(target.x, target.y),
-          paint,
-        );
-      }
-    }
-    for (final node in nodes.values) {
-      paint.color = node.type == 'ACCESS'
-          ? const Color(0xFF18723A)
-          : colors.primary;
-      canvas.drawCircle(
-        Offset(node.x, node.y),
-        (node.type == 'DESTINATION' ? 5 : 3) / scale,
-        paint,
+    for (final destination in model.destinations) {
+      final node = nodes[destination.nodeId];
+      if (node == null) continue;
+      final label = TextPainter(
+        text: TextSpan(
+          text: destination.name,
+          style: TextStyle(fontSize: 12 / scale, color: colors.onSurface),
+        ),
+        maxLines: 1,
+        ellipsis: '…',
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: 100 / scale);
+      label.paint(
+        canvas,
+        Offset(node.x - label.width / 2, node.y - label.height / 2),
       );
+      label.dispose();
     }
     canvas.restore();
   }

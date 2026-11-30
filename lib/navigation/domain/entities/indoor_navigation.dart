@@ -14,11 +14,13 @@ class IndoorPosition {
     required this.observedAt,
     required this.reliable,
     this.metersPerUnit,
+    this.userConfirmed = false,
   });
   final String siteId, floorId, nodeId, modelVersionId, planVersionId;
   final double x, y;
   final DateTime observedAt;
   final bool reliable;
+  final bool userConfirmed;
   final double? metersPerUnit;
 }
 

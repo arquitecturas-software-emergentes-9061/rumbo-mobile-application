@@ -14,28 +14,45 @@ class HomeScreen extends StatelessWidget {
           child: FoundationPage(
             title: 'Bienvenido a Rumbo',
             description:
-                'La base de la aplicación móvil está lista para incorporar los flujos de orientación de la clínica.',
+                'Elige a dónde quieres ir y sigue la ruta en el mapa o con la cámara.',
             icon: Icons.navigation_outlined,
           ),
         ),
         Padding(
           padding: const EdgeInsets.all(16),
-          child: FilledButton.icon(
-            onPressed: () => context.push('/planning/maps'),
-            icon: const Icon(Icons.map_outlined),
-            label: const Text('Consultar mapas publicados'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton.icon(
+                onPressed: () => context.go('/search'),
+                icon: const Icon(Icons.search),
+                label: const Text('Buscar destino'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => context.push('/planning/maps'),
+                icon: const Icon(Icons.map_outlined),
+                label: const Text('Consultar mapas publicados'),
+              ),
+            ],
           ),
         ),
         if (kDebugMode &&
             !kIsWeb &&
             defaultTargetPlatform == TargetPlatform.android)
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextButton.icon(
-              onPressed: () => context.push('/developer/ble'),
-              icon: const Icon(Icons.bluetooth_searching),
-              label: const Text('Diagnóstico BLE'),
-            ),
+          ExpansionTile(
+            title: const Text('Herramientas de diagnóstico'),
+            children: [
+              ListTile(
+                onTap: () => context.push('/developer/ble'),
+                leading: const Icon(Icons.bluetooth_searching),
+                title: const Text('Diagnóstico BLE'),
+              ),
+              ListTile(
+                onTap: () => context.push('/developer/ar'),
+                leading: const Icon(Icons.view_in_ar),
+                title: const Text('Diagnóstico AR'),
+              ),
+            ],
           ),
       ],
     );

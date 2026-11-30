@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:rumbo_mobile_application/navigation/presentation/utils/mockup_palette.dart';
+import 'package:rumbo_mobile_application/shared/presentation/utils/ui/theme.dart';
 
 /// Barra superior de los mockups: logotipo, título, búsqueda y avatar.
 class NavigationTopBar extends StatelessWidget {
@@ -11,23 +11,27 @@ class NavigationTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Icon(Icons.add_box_outlined, color: MockupPalette.primary, size: 26),
+        const Icon(
+          Icons.add_box_outlined,
+          color: RumboColors.primary,
+          size: 26,
+        ),
         const SizedBox(width: 14),
         Expanded(
           child: Text(
             title,
             style: const TextStyle(
-              color: MockupPalette.primary,
+              color: RumboColors.primary,
               fontSize: 19,
               fontWeight: FontWeight.w700,
             ),
           ),
         ),
-        const Icon(Icons.search, color: MockupPalette.primary, size: 24),
+        const Icon(Icons.search, color: RumboColors.primary, size: 24),
         const SizedBox(width: 16),
         const CircleAvatar(
           radius: 16,
-          backgroundColor: MockupPalette.primary,
+          backgroundColor: RumboColors.primary,
           child: Icon(Icons.person, color: Colors.white, size: 18),
         ),
       ],
@@ -46,14 +50,14 @@ class HelpCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: MockupPalette.surface,
+        color: RumboColors.surface,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         children: [
           const CircleAvatar(
             radius: 22,
-            backgroundColor: MockupPalette.primary,
+            backgroundColor: RumboColors.primary,
             child: Icon(Icons.support_agent, color: Colors.white),
           ),
           const SizedBox(width: 14),
@@ -64,7 +68,7 @@ class HelpCard extends StatelessWidget {
                 Text(
                   '¿Necesitas ayuda inmediata?',
                   style: TextStyle(
-                    color: MockupPalette.primary,
+                    color: RumboColors.primary,
                     fontWeight: FontWeight.w600,
                     fontSize: 14,
                   ),
@@ -72,7 +76,10 @@ class HelpCard extends StatelessWidget {
                 SizedBox(height: 2),
                 Text(
                   'El módulo de informes está cerca de ti',
-                  style: TextStyle(color: MockupPalette.textMuted, fontSize: 12),
+                  style: TextStyle(
+                    color: RumboColors.textSecondary,
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
@@ -81,8 +88,10 @@ class HelpCard extends StatelessWidget {
           FilledButton(
             onPressed: onGuide,
             style: FilledButton.styleFrom(
-              backgroundColor: MockupPalette.primary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              backgroundColor: RumboColors.primary,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 16),
             ),
             child: const Text('Guía'),
@@ -110,13 +119,13 @@ class CategoryPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = selected ? Colors.white : MockupPalette.primary;
+    final foreground = selected ? Colors.white : RumboColors.primary;
     return Semantics(
       button: true,
       selected: selected,
       label: label,
       child: Material(
-        color: selected ? MockupPalette.primary : MockupPalette.surface,
+        color: selected ? RumboColors.primary : RumboColors.surface,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
@@ -129,7 +138,7 @@ class CategoryPill extends StatelessWidget {
                 if (selected)
                   Icon(Icons.check, size: 16, color: foreground)
                 else if (icon != null)
-                  Icon(icon, size: 16, color: MockupPalette.textMuted),
+                  Icon(icon, size: 16, color: RumboColors.textSecondary),
                 if (selected || icon != null) const SizedBox(width: 6),
                 Text(
                   label,

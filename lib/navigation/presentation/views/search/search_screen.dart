@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:rumbo_mobile_application/injections.dart';
 import 'package:rumbo_mobile_application/navigation/application/destination_search_facade_service.dart';
 import 'package:rumbo_mobile_application/navigation/domain/entities/destination.dart';
-import 'package:rumbo_mobile_application/navigation/presentation/utils/mockup_palette.dart';
+import 'package:rumbo_mobile_application/shared/presentation/utils/ui/theme.dart';
 import 'package:rumbo_mobile_application/navigation/presentation/views/search/bloc/destination_search_bloc.dart';
 import 'package:rumbo_mobile_application/navigation/presentation/views/search/bloc/destination_search_event.dart';
 import 'package:rumbo_mobile_application/navigation/presentation/views/search/bloc/destination_search_state.dart';
@@ -41,8 +41,9 @@ class _SearchViewState extends State<_SearchView> {
     super.dispose();
   }
 
-  void _select(Destination destination) =>
-      context.read<DestinationSearchBloc>().add(DestinationSelected(destination));
+  void _select(Destination destination) => context
+      .read<DestinationSearchBloc>()
+      .add(DestinationSelected(destination));
 
   @override
   Widget build(BuildContext context) {
@@ -54,7 +55,10 @@ class _SearchViewState extends State<_SearchView> {
         final destination = state.selection;
         final error = state.selectionError;
         if (destination != null) {
-          context.push('/search/destination/${destination.id}', extra: destination);
+          context.push(
+            '/search/destination/${destination.id}',
+            extra: destination,
+          );
         } else if (error != null) {
           ScaffoldMessenger.of(context)
             ..hideCurrentSnackBar()
@@ -63,7 +67,7 @@ class _SearchViewState extends State<_SearchView> {
         bloc.add(const SelectionHandled());
       },
       child: Scaffold(
-        backgroundColor: MockupPalette.background,
+        backgroundColor: RumboColors.background,
         body: SafeArea(
           child: BlocBuilder<DestinationSearchBloc, DestinationSearchState>(
             builder: (context, state) => ListView(
@@ -85,24 +89,34 @@ class _SearchViewState extends State<_SearchView> {
       case DirectoryStatus.loading:
         return const [
           SizedBox(height: 120),
-          Center(child: CircularProgressIndicator(color: MockupPalette.primary)),
+          Center(child: CircularProgressIndicator(color: RumboColors.primary)),
         ];
       case DirectoryStatus.failure:
         return [
           const SizedBox(height: 80),
-          const Icon(Icons.cloud_off, size: 48, color: MockupPalette.textMuted),
+          const Icon(
+            Icons.cloud_off,
+            size: 48,
+            color: RumboColors.textSecondary,
+          ),
           const SizedBox(height: 12),
           const Text(
             'No pudimos cargar los destinos.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: MockupPalette.primary, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              color: RumboColors.primary,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           const SizedBox(height: 16),
           Center(
             child: FilledButton(
-              onPressed: () =>
-                  context.read<DestinationSearchBloc>().add(const DirectoryRequested()),
-              style: FilledButton.styleFrom(backgroundColor: MockupPalette.primary),
+              onPressed: () => context.read<DestinationSearchBloc>().add(
+                const DirectoryRequested(),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: RumboColors.primary,
+              ),
               child: const Text('Reintentar'),
             ),
           ),
@@ -111,58 +125,64 @@ class _SearchViewState extends State<_SearchView> {
         return [
           _SearchField(controller: _controller),
           const SizedBox(height: 12),
-          if (!state.isSearching) ..._idle(state)
-          else if (state.hasNoResults) ..._noResults(state)
-          else ..._results(state),
+          if (!state.isSearching)
+            ..._idle(state)
+          else if (state.hasNoResults)
+            ..._noResults(state)
+          else
+            ..._results(state),
           const SizedBox(height: 20),
           HelpCard(
-            onGuide: () => context.read<DestinationSearchBloc>().add(const HelpRequested()),
+            onGuide: () => context.read<DestinationSearchBloc>().add(
+              const HelpRequested(),
+            ),
           ),
         ];
     }
   }
 
   List<Widget> _idle(DestinationSearchState state) => [
-        const _Heading(),
-        const SizedBox(height: 16),
-        const _LocationCard(),
-        const SizedBox(height: 16),
-        const Text(
-          'Consejo: busca por número de consultorio o especialidad',
-          style: TextStyle(color: MockupPalette.textMuted, fontSize: 12),
+    const _Heading(),
+    const SizedBox(height: 16),
+    const _LocationCard(),
+    const SizedBox(height: 16),
+    const Text(
+      'Consejo: busca por número de consultorio o especialidad',
+      style: TextStyle(color: RumboColors.textSecondary, fontSize: 12),
+    ),
+    const SizedBox(height: 20),
+    const _SectionHeader(title: 'CATEGORÍAS', trailing: '6 opciones'),
+    const SizedBox(height: 12),
+    _CategoryWrap(selected: state.kind),
+    if (state.recents.isNotEmpty) ...[
+      const SizedBox(height: 22),
+      _SectionHeader(
+        title: 'DESTINOS RECIENTES',
+        trailing: 'Limpiar',
+        onTrailingTap: () =>
+            context.read<DestinationSearchBloc>().add(const RecentsCleared()),
+      ),
+      const SizedBox(height: 10),
+      Container(
+        decoration: BoxDecoration(
+          color: RumboColors.surface,
+          borderRadius: BorderRadius.circular(16),
         ),
-        const SizedBox(height: 20),
-        const _SectionHeader(title: 'CATEGORÍAS', trailing: '6 opciones'),
-        const SizedBox(height: 12),
-        _CategoryWrap(selected: state.kind),
-        if (state.recents.isNotEmpty) ...[
-          const SizedBox(height: 22),
-          _SectionHeader(
-            title: 'DESTINOS RECIENTES',
-            trailing: 'Limpiar',
-            onTrailingTap: () =>
-                context.read<DestinationSearchBloc>().add(const RecentsCleared()),
-          ),
-          const SizedBox(height: 10),
-          Container(
-            decoration: BoxDecoration(
-              color: MockupPalette.surface,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              children: [
-                for (var i = 0; i < state.recents.length; i++) ...[
-                  if (i > 0) const Divider(height: 1, color: MockupPalette.divider),
-                  RecentDestinationTile(
-                    destination: state.recents[i],
-                    onTap: () => _select(state.recents[i]),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ];
+        child: Column(
+          children: [
+            for (var i = 0; i < state.recents.length; i++) ...[
+              if (i > 0)
+                const Divider(height: 1, color: RumboColors.primaryContainer),
+              RecentDestinationTile(
+                destination: state.recents[i],
+                onTap: () => _select(state.recents[i]),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ],
+  ];
 
   List<Widget> _results(DestinationSearchState state) {
     final bloc = context.read<DestinationSearchBloc>();
@@ -172,12 +192,15 @@ class _SearchViewState extends State<_SearchView> {
           const Expanded(
             child: Text(
               'Presiona Enter para actualizar',
-              style: TextStyle(color: MockupPalette.textMuted, fontSize: 12),
+              style: TextStyle(color: RumboColors.textSecondary, fontSize: 12),
             ),
           ),
           Text(
             'Filtro: ${state.kind?.categoryLabel ?? 'Todos'}',
-            style: const TextStyle(color: MockupPalette.textMuted, fontSize: 12),
+            style: const TextStyle(
+              color: RumboColors.textSecondary,
+              fontSize: 12,
+            ),
           ),
         ],
       ),
@@ -210,7 +233,7 @@ class _SearchViewState extends State<_SearchView> {
                   ? (state.kind?.categoryLabel ?? 'Resultados')
                   : 'Resultados para "${state.query.trim()}"',
               style: const TextStyle(
-                color: MockupPalette.primary,
+                color: RumboColors.primary,
                 fontWeight: FontWeight.w700,
                 fontSize: 16,
               ),
@@ -218,13 +241,19 @@ class _SearchViewState extends State<_SearchView> {
           ),
           Text(
             '${state.matches.length} ${state.matches.length == 1 ? 'coincidencia' : 'coincidencias'}',
-            style: const TextStyle(color: MockupPalette.textMuted, fontSize: 12),
+            style: const TextStyle(
+              color: RumboColors.textSecondary,
+              fontSize: 12,
+            ),
           ),
         ],
       ),
       const SizedBox(height: 12),
       for (final destination in state.matches) ...[
-        DestinationResultCard(destination: destination, onTap: () => _select(destination)),
+        DestinationResultCard(
+          destination: destination,
+          onTap: () => _select(destination),
+        ),
         const SizedBox(height: 10),
       ],
     ];
@@ -234,7 +263,7 @@ class _SearchViewState extends State<_SearchView> {
     final suggestion = state.suggestion;
     return [
       const SizedBox(height: 18),
-      const Icon(Icons.search_off, size: 44, color: MockupPalette.textMuted),
+      const Icon(Icons.search_off, size: 44, color: RumboColors.textSecondary),
       const SizedBox(height: 12),
       Text(
         state.query.trim().isEmpty
@@ -242,7 +271,7 @@ class _SearchViewState extends State<_SearchView> {
             : "No hay resultados para '${state.query.trim()}'.",
         textAlign: TextAlign.center,
         style: const TextStyle(
-          color: MockupPalette.primary,
+          color: RumboColors.primary,
           fontWeight: FontWeight.w700,
           fontSize: 16,
         ),
@@ -252,26 +281,26 @@ class _SearchViewState extends State<_SearchView> {
         Text(
           '¿Quisiste decir ${suggestion.name.split(' —').first}?',
           textAlign: TextAlign.center,
-          style: const TextStyle(color: MockupPalette.primary, fontSize: 14),
+          style: const TextStyle(color: RumboColors.primary, fontSize: 14),
         ),
       ],
       const SizedBox(height: 6),
       const Text(
         'Revisa la escritura o explora las áreas frecuentes de la clínica.',
         textAlign: TextAlign.center,
-        style: TextStyle(color: MockupPalette.textMuted, fontSize: 13),
+        style: TextStyle(color: RumboColors.textSecondary, fontSize: 13),
       ),
       if (suggestion != null) ...[
         const SizedBox(height: 20),
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: MockupPalette.surface,
+            color: RumboColors.surface,
             borderRadius: BorderRadius.circular(16),
           ),
           child: Row(
             children: [
-              const Icon(Icons.place_outlined, color: MockupPalette.primary),
+              const Icon(Icons.place_outlined, color: RumboColors.primary),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -279,19 +308,25 @@ class _SearchViewState extends State<_SearchView> {
                   children: [
                     const Text(
                       'Destino recomendado',
-                      style: TextStyle(color: MockupPalette.textMuted, fontSize: 12),
+                      style: TextStyle(
+                        color: RumboColors.textSecondary,
+                        fontSize: 12,
+                      ),
                     ),
                     Text(
                       '${suggestion.name} (${suggestion.locationLabel})',
                       style: const TextStyle(
-                        color: MockupPalette.primary,
+                        color: RumboColors.primary,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
                 ),
               ),
-              TextButton(onPressed: () => _select(suggestion), child: const Text('Ver')),
+              TextButton(
+                onPressed: () => _select(suggestion),
+                child: const Text('Ver'),
+              ),
             ],
           ),
         ),
@@ -299,10 +334,17 @@ class _SearchViewState extends State<_SearchView> {
       const SizedBox(height: 22),
       const Text(
         'Prueba con una de estas categorías:',
-        style: TextStyle(color: MockupPalette.primary, fontWeight: FontWeight.w600),
+        style: TextStyle(
+          color: RumboColors.primary,
+          fontWeight: FontWeight.w600,
+        ),
       ),
       const SizedBox(height: 12),
-      _CategoryWrap(selected: state.kind, clearQueryOnTap: true, controller: _controller),
+      _CategoryWrap(
+        selected: state.kind,
+        clearQueryOnTap: true,
+        controller: _controller,
+      ),
     ];
   }
 }
@@ -318,7 +360,7 @@ class _Heading extends StatelessWidget {
         Text(
           '¿A dónde vas?',
           style: TextStyle(
-            color: MockupPalette.primary,
+            color: RumboColors.primary,
             fontSize: 26,
             fontWeight: FontWeight.w700,
           ),
@@ -326,7 +368,7 @@ class _Heading extends StatelessWidget {
         SizedBox(height: 4),
         Text(
           'Encuentra consultorios, médicos y servicios',
-          style: TextStyle(color: MockupPalette.textMuted, fontSize: 14),
+          style: TextStyle(color: RumboColors.textSecondary, fontSize: 14),
         ),
       ],
     );
@@ -342,16 +384,16 @@ class _LocationCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: MockupPalette.surface,
+        color: RumboColors.surface,
         borderRadius: BorderRadius.circular(14),
       ),
       child: const Row(
         children: [
-          Icon(Icons.near_me_outlined, color: MockupPalette.primary, size: 20),
+          Icon(Icons.near_me_outlined, color: RumboColors.primary, size: 20),
           SizedBox(width: 10),
           Text(
             'Estás en: Entrada principal · Piso 1',
-            style: TextStyle(color: MockupPalette.primary, fontSize: 14),
+            style: TextStyle(color: RumboColors.primary, fontSize: 14),
           ),
         ],
       ),
@@ -372,18 +414,24 @@ class _SearchField extends StatelessWidget {
       textInputAction: TextInputAction.search,
       onChanged: (value) => bloc.add(QueryChanged(value)),
       onSubmitted: (value) => bloc.add(QueryChanged(value)),
-      style: const TextStyle(color: MockupPalette.primary),
+      style: const TextStyle(color: RumboColors.textPrimary),
       decoration: InputDecoration(
         hintText: 'Busca médico, especialidad o servicio',
-        hintStyle: const TextStyle(color: MockupPalette.textMuted, fontSize: 14),
-        prefixIcon: const Icon(Icons.search, color: MockupPalette.textMuted),
+        hintStyle: const TextStyle(
+          color: RumboColors.textPrimary,
+          fontSize: 14,
+        ),
+        prefixIcon: const Icon(Icons.search, color: RumboColors.textSecondary),
         suffixIcon: ValueListenableBuilder<TextEditingValue>(
           valueListenable: controller,
           builder: (context, value, _) => value.text.isEmpty
-              ? const Icon(Icons.mic_none, color: MockupPalette.textMuted)
+              ? const Icon(Icons.mic_none, color: RumboColors.textSecondary)
               : IconButton(
                   tooltip: 'Borrar búsqueda',
-                  icon: const Icon(Icons.close, color: MockupPalette.textMuted),
+                  icon: const Icon(
+                    Icons.close,
+                    color: RumboColors.textSecondary,
+                  ),
                   onPressed: () {
                     controller.clear();
                     bloc.add(const QueryChanged(''));
@@ -391,7 +439,7 @@ class _SearchField extends StatelessWidget {
                 ),
         ),
         filled: true,
-        fillColor: MockupPalette.surface,
+        fillColor: RumboColors.surface,
         contentPadding: const EdgeInsets.symmetric(vertical: 16),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
@@ -403,7 +451,11 @@ class _SearchField extends StatelessWidget {
 }
 
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, required this.trailing, this.onTrailingTap});
+  const _SectionHeader({
+    required this.title,
+    required this.trailing,
+    this.onTrailingTap,
+  });
 
   final String title;
   final String trailing;
@@ -417,7 +469,7 @@ class _SectionHeader extends StatelessWidget {
         Text(
           title,
           style: const TextStyle(
-            color: MockupPalette.primary,
+            color: RumboColors.primary,
             fontWeight: FontWeight.w700,
             fontSize: 13,
             letterSpacing: 0.6,
@@ -427,7 +479,10 @@ class _SectionHeader extends StatelessWidget {
           onTap: onTrailingTap,
           child: Text(
             trailing,
-            style: const TextStyle(color: MockupPalette.textMuted, fontSize: 12),
+            style: const TextStyle(
+              color: RumboColors.textSecondary,
+              fontSize: 12,
+            ),
           ),
         ),
       ],
@@ -436,7 +491,11 @@ class _SectionHeader extends StatelessWidget {
 }
 
 class _CategoryWrap extends StatelessWidget {
-  const _CategoryWrap({required this.selected, this.clearQueryOnTap = false, this.controller});
+  const _CategoryWrap({
+    required this.selected,
+    this.clearQueryOnTap = false,
+    this.controller,
+  });
 
   final DestinationKind? selected;
   final bool clearQueryOnTap;
