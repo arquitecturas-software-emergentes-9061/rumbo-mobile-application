@@ -1,4 +1,8 @@
 import 'package:get_it/get_it.dart';
+import 'navigation/application/indoor_navigation_cubit.dart';
+import 'navigation/domain/repositories/indoor_navigation_repository.dart';
+import 'navigation/infrastructure/repositories/indoor_navigation_http_repository.dart';
+import 'navigation/infrastructure/data_sources/android_navigation_scan_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:rumbo_mobile_application/navigation/application/ble_diagnostics_facade_service.dart';
@@ -15,6 +19,9 @@ import 'package:rumbo_mobile_application/navigation/infrastructure/data_sources/
 import 'package:rumbo_mobile_application/navigation/infrastructure/data_sources/destination_remote_data_source.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/data_sources/destination_sample_data_source.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/repositories/destination_repository_impl.dart';
+import 'communications/application/notification_center_cubit.dart';
+import 'communications/domain/notification_repository.dart';
+import 'communications/infrastructure/notification_http_repository.dart';
 import 'iam/application/session_facade.dart';
 import 'iam/application/password_recovery_service.dart';
 import 'iam/domain/password_recovery_repository.dart';
@@ -26,6 +33,8 @@ import 'iam/infrastructure/secure_session_storage.dart';
 import 'iam/infrastructure/session_repository_impl.dart';
 import 'iam/presentation/session_cubit.dart';
 import 'planning/domain/published_model_repository.dart';
+import 'navigation/domain/repositories/site_map_repository.dart';
+import 'navigation/infrastructure/repositories/published_site_map_repository.dart';
 import 'planning/infrastructure/published_model_repository_impl.dart';
 import 'planning/application/published_model_sync_service.dart';
 import 'planning/presentation/published_model_sync_cubit.dart';
@@ -106,6 +115,21 @@ Future<void> setupDependencies() async {
   serviceLocator.registerLazySingleton<AuthorizedClient>(
     () => AuthorizedClient(serviceLocator(), serviceLocator()),
   );
+  serviceLocator.registerLazySingleton<IndoorNavigationRepository>(
+    () => IndoorNavigationHttpRepository(
+      serviceLocator<AuthorizedClient>(),
+      serviceLocator<ApiConfiguration>(),
+    ),
+  );
+  serviceLocator.registerLazySingleton<IndoorNavigationCubit>(
+    () => IndoorNavigationCubit(
+      serviceLocator<IndoorNavigationRepository>(),
+      AndroidNavigationScanService(
+        serviceLocator<BlePlatformDataProvider>(),
+        serviceLocator<BlePermissionService>(),
+      ),
+    ),
+  );
   serviceLocator.registerLazySingleton<PublishedModelRepository>(
     () => PublishedModelRepositoryImpl(
       serviceLocator<AuthorizedClient>(),
@@ -114,6 +138,10 @@ Future<void> setupDependencies() async {
   );
   serviceLocator.registerLazySingleton<PublishedModelSyncService>(
     () => PublishedModelSyncService(serviceLocator<PublishedModelRepository>()),
+  );
+  serviceLocator.registerLazySingleton<SiteMapRepository>(
+    () =>
+        PublishedSiteMapRepository(serviceLocator<PublishedModelSyncService>()),
   );
   serviceLocator.registerFactory<PublishedModelSyncCubit>(
     () => PublishedModelSyncCubit(serviceLocator<PublishedModelSyncService>()),
@@ -125,6 +153,15 @@ Future<void> setupDependencies() async {
   serviceLocator.registerFactory<SessionCubit>(
     () => SessionCubit(serviceLocator()),
   );
+  serviceLocator.registerLazySingleton<NotificationRepository>(
+    () => NotificationHttpRepository(
+      serviceLocator<AuthorizedClient>(),
+      serviceLocator<ApiConfiguration>(),
+    ),
+  );
+  serviceLocator.registerFactory<NotificationCenterCubit>(
+    () => NotificationCenterCubit(serviceLocator<NotificationRepository>()),
+  );
 
   _registerDestinationSearch();
 }
@@ -135,7 +172,7 @@ void _registerDestinationSearch() {
     () => useSample
         ? const DestinationSampleDataSource()
         : DestinationRemoteDataSource(
-            client: serviceLocator<http.Client>(),
+            client: serviceLocator<AuthorizedClient>(),
             configuration: serviceLocator<ApiConfiguration>(),
           ),
   );
