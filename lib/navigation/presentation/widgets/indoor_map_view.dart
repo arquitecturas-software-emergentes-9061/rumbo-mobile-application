@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../../planning/presentation/published_plan_image.dart';
 import '../../domain/entities/indoor_navigation.dart';
 import '../../domain/entities/indoor_site_map.dart';
 import '../../domain/services/route_map_service.dart';
@@ -184,21 +185,47 @@ class IndoorMapViewState extends State<IndoorMapView> {
                                 onInteractionEnd: (_) => setState(() {}),
                                 child: Semantics(
                                   label: _describe(plan, changes),
-                                  child: CustomPaint(
-                                    size: box.biggest,
-                                    painter: IndoorMapPainter(
-                                      floor: plan,
-                                      drawing: drawing,
-                                      route: widget.route,
-                                      position:
-                                          widget.showPosition && here == key
-                                          ? widget.position
-                                          : null,
-                                      segmentIndex: widget.segmentIndex,
-                                      invalid: widget.invalid,
-                                      primary: scheme.primary,
-                                      ink: scheme.onSurface,
-                                    ),
+                                  child: Stack(
+                                    children: [
+                                      Positioned.fromRect(
+                                        rect: Rect.fromPoints(
+                                          MapFit.of(
+                                            box.biggest,
+                                            plan,
+                                          ).point(0, 0),
+                                          MapFit.of(
+                                            box.biggest,
+                                            plan,
+                                          ).point(plan.width, plan.height),
+                                        ),
+                                        child: PublishedPlanImage(
+                                          siteId: widget.map.siteId,
+                                          modelVersion:
+                                              widget.map.modelVersionId,
+                                          planId: plan.planVersionId,
+                                          floorName: plan.name,
+                                        ),
+                                      ),
+                                      Positioned.fill(
+                                        child: CustomPaint(
+                                          painter: IndoorMapPainter(
+                                            floor: plan,
+                                            drawing: drawing,
+                                            route: widget.route,
+                                            position:
+                                                widget.showPosition &&
+                                                    here == key
+                                                ? widget.position
+                                                : null,
+                                            segmentIndex: widget.segmentIndex,
+                                            invalid: widget.invalid,
+                                            primary: scheme.primary,
+                                            ink: scheme.onSurface,
+                                            background: false,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -348,20 +375,22 @@ class MapFit {
 class IndoorMapPainter extends CustomPainter {
   IndoorMapPainter({
     required this.floor,
-    required this.drawing,
-    required this.route,
+    this.drawing,
+    this.route,
     required this.primary,
     required this.ink,
     this.position,
     this.segmentIndex,
     this.invalid = false,
+    this.background = true,
   });
   final FloorMap floor;
-  final RouteDrawing drawing;
-  final PublishedRoute route;
+  final RouteDrawing? drawing;
+  final PublishedRoute? route;
   final IndoorPosition? position;
   final int? segmentIndex;
   final bool invalid;
+  final bool background;
   final Color primary, ink;
 
   static const doorColor = Color(0xFF2E9E6B);
@@ -372,10 +401,12 @@ class IndoorMapPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final fit = MapFit.of(size, floor);
     Offset p(double x, double y) => fit.point(x, y);
-    canvas.drawRect(
-      Rect.fromPoints(p(0, 0), p(floor.width, floor.height)),
-      Paint()..color = ink.withValues(alpha: 0.03),
-    );
+    if (background) {
+      canvas.drawRect(
+        Rect.fromPoints(p(0, 0), p(floor.width, floor.height)),
+        Paint()..color = ink.withValues(alpha: 0.03),
+      );
+    }
     final wall = Paint()
       ..color = ink.withValues(alpha: 0.85)
       ..strokeWidth = 3
@@ -395,14 +426,16 @@ class IndoorMapPainter extends CustomPainter {
     }
     final node = Paint()..color = ink.withValues(alpha: 0.25);
     for (final point in floor.points) {
-      canvas.drawCircle(p(point.x, point.y), 2.5, node);
       if (point.label != null) {
+        canvas.drawCircle(p(point.x, point.y), 2.5, node);
         _label(canvas, p(point.x, point.y), point.label!);
       }
     }
 
     final current = segmentIndex ?? 0;
-    for (final leg in drawing.on(floor.floorId, floor.planVersionId)) {
+    for (final leg
+        in drawing?.on(floor.floorId, floor.planVersionId) ??
+            const <DrawnLeg>[]) {
       final s = leg.segment;
       final done = leg.index < current;
       final paint = Paint()
@@ -416,7 +449,7 @@ class IndoorMapPainter extends CustomPainter {
       canvas.drawLine(p(s.x1, s.y1), p(s.x2, s.y2), paint);
     }
 
-    for (final change in drawing.changes) {
+    for (final change in drawing?.changes ?? const <FloorChange>[]) {
       for (final end in [change.from, change.to]) {
         if (end.floorId != floor.floorId ||
             end.planVersionId != floor.planVersionId) {
@@ -438,8 +471,8 @@ class IndoorMapPainter extends CustomPainter {
       }
     }
 
-    final start = route.nodes.first, end = route.nodes.last;
-    if (_here(start)) {
+    final start = route?.nodes.first, end = route?.nodes.last;
+    if (start != null && _here(start)) {
       canvas.drawCircle(
         p(start.x, start.y),
         6,
@@ -449,7 +482,7 @@ class IndoorMapPainter extends CustomPainter {
           ..strokeWidth = 3,
       );
     }
-    if (_here(end)) {
+    if (end != null && _here(end)) {
       final c = p(end.x, end.y);
       canvas.drawCircle(c, 10, Paint()..color = destinationColor);
       canvas.drawCircle(c, 4, Paint()..color = Colors.white);
@@ -508,9 +541,11 @@ class IndoorMapPainter extends CustomPainter {
   bool shouldRepaint(covariant IndoorMapPainter old) =>
       old.floor != floor ||
       old.drawing != drawing ||
+      old.route != route ||
       old.position != position ||
       old.segmentIndex != segmentIndex ||
       old.invalid != invalid ||
+      old.background != background ||
       old.primary != primary;
 }
 
