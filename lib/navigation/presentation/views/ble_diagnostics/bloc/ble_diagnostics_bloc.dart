@@ -32,7 +32,7 @@ class BleDiagnosticsBloc
   final BleDiagnosticsFacadeService<AndroidBleSessionConfiguration>
   bleDiagnosticsFacadeService;
   late final StreamSubscription<BleScanEvent> _subscription;
-  final Map<String, BleObservation> _latest = {};
+  final Map<Object, BleObservation> _latest = {};
   bool _starting = false;
   final _surveyFilter = RssiWindowService();
   Set<BeaconIdentifier>? _surveyInventory;
@@ -70,11 +70,13 @@ class BleDiagnosticsBloc
   ) async {
     if (_starting || state.busy || state.isActive) return;
     _starting = true;
+    _latest.clear();
     emit(
       state.copyWith(
         busy: true,
         status: 'starting',
         message: 'Solicitando acceso BLE...',
+        observations: const [],
       ),
     );
     try {
@@ -91,12 +93,10 @@ class BleDiagnosticsBloc
         );
         return;
       }
-      _latest.clear();
       emit(
         state.copyWith(
           busy: false,
           status: state.status == 'starting' ? 'discovering' : state.status,
-          observations: const [],
         ),
       );
     } catch (error) {
@@ -234,25 +234,48 @@ class BleDiagnosticsBloc
             !observation.observedAt.isBefore(_surveyStartedAt!)) {
           _surveyFilter.add(observation, DateTime.now(), surveyInventory);
         }
-        _latest[observation.deviceId] = observation;
+        final identity = RssiWindowService.identity(
+          observation.manufacturerData,
+        );
+        if (identity != null) {
+          _latest.remove(observation.deviceId);
+          _latest[identity] = observation;
+        } else if (!_latest.entries.any(
+          (entry) =>
+              entry.key is BeaconIdentifier &&
+              entry.value.deviceId == observation.deviceId,
+        )) {
+          _latest[observation.deviceId] = observation;
+        }
         if (_latest.length > 100) {
-          final otherDevices = _latest.values.where(
-            (entry) =>
-                RssiWindowService.identity(entry.manufacturerData) == null,
+          final otherDevices = _latest.entries.where(
+            (entry) => entry.key is String,
           );
           final candidates = otherDevices.isEmpty
-              ? _latest.values
+              ? _latest.entries
               : otherDevices;
           final oldest = candidates.reduce(
-            (a, b) => a.observedAt.isBefore(b.observedAt) ? a : b,
+            (a, b) => a.value.observedAt.isBefore(b.value.observedAt) ? a : b,
           );
-          _latest.remove(oldest.deviceId);
+          _latest.remove(oldest.key);
         }
         final observations = _latest.values.toList()
           ..sort((a, b) => b.observedAt.compareTo(a.observedAt));
         emit(state.copyWith(observations: List.unmodifiable(observations)));
       case BleScanStatusChanged(:final status, :final message):
-        emit(state.copyWith(status: status, message: message, busy: false));
+        final otherDevicesOnly =
+            status == 'discoveryComplete' &&
+            _latest.isNotEmpty &&
+            !_latest.keys.any((key) => key is BeaconIdentifier);
+        emit(
+          state.copyWith(
+            status: otherDevicesOnly ? 'noBeacons' : status,
+            message: otherDevicesOnly
+                ? 'Se detectaron dispositivos Bluetooth, pero ningún iBeacon.'
+                : message,
+            busy: false,
+          ),
+        );
       case BleSampleSaved(:final total):
         emit(state.copyWith(savedCount: total));
     }

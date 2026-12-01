@@ -275,8 +275,9 @@ void main() {
       await device.outbox.submit(rating());
       expect(
         await device.outbox.submit(rating(id: 'r2')),
-        FeedbackOutcome.alreadyRated,
+        FeedbackOutcome.pending,
       );
+      expect(device.outbox.rated('s1'), isFalse);
       device.api.online();
       await device.outbox.flush();
       expect(

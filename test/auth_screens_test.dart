@@ -7,8 +7,10 @@ import 'package:http/testing.dart';
 import 'package:rumbo_mobile_application/iam/application/session_facade.dart';
 import 'package:rumbo_mobile_application/iam/infrastructure/secure_session_storage.dart';
 import 'package:rumbo_mobile_application/iam/presentation/auth_screens.dart';
+import 'package:rumbo_mobile_application/injections.dart';
+import 'package:rumbo_mobile_application/navigation/presentation/views/home/home_screen.dart';
 import 'package:rumbo_mobile_application/shared/infrastructure/navigation/router.dart';
-import 'session_test.dart' show MemoryStorage, facade, seed;
+import 'session_test.dart' show MemoryStorage, facade, ok, seed, tokens;
 
 void main() {
   Future<void> show(
@@ -34,6 +36,39 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: WelcomeScreen()));
     expect(find.widgetWithText(FilledButton, 'Iniciar sesión'), findsOneWidget);
     expect(find.widgetWithText(OutlinedButton, 'Crear cuenta'), findsOneWidget);
+  });
+
+  testWidgets('sign-in opens Home before route preferences are configured', (
+    tester,
+  ) async {
+    addTearDown(serviceLocator.reset);
+    await setupDependencies();
+    serviceLocator.allowReassignment = true;
+    final client = MockClient(
+      (request) async => switch (request.url.path) {
+        '/api/v1/auth/sign-in' => ok(tokens()),
+        '/api/v1/profiles/me/preferences' => ok({'configured': false}),
+        _ => http.Response('{}', 503),
+      },
+    );
+    final session = facade(MemoryStorage(), client);
+    serviceLocator.registerSingleton<SessionFacade>(session);
+    serviceLocator.registerSingleton<http.Client>(client);
+    await session.restore();
+    final router = buildRouter(session);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.tap(find.widgetWithText(FilledButton, 'Iniciar sesión'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      'ana@example.test',
+    );
+    await tester.enterText(find.byType(TextFormField).at(1), 'Password1');
+    await submit(tester);
+    expect(router.state.uri.path, '/home');
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect((session.state as Authenticated).profileConfigured, isFalse);
   });
   testWidgets(
     'sign in validates empty and malformed email, then shows credentials error',

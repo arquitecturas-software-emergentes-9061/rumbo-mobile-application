@@ -66,9 +66,6 @@ GoRouter buildRouter(SessionFacade session) => GoRouter(
       if (path == '/developer/ble' && !kDebugMode && !session.isClinicAdmin) {
         return '/home';
       }
-      if (!state.profileConfigured) {
-        return path == '/profile' ? null : '/profile';
-      }
       if (['/session', '/welcome', '/sign-in', '/sign-up'].contains(path)) {
         return '/home';
       }

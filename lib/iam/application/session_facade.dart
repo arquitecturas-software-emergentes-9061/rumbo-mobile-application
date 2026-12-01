@@ -52,7 +52,6 @@ class SessionFacade extends ChangeNotifier {
   }
 
   // First visit means no saved session. A rejected refresh is expired;
-  // configured=false means a first account visit and routes to /profile.
   // Network/5xx failures retain storage, including any rotated refresh token.
   Future<void> restore() async {
     _set(const SessionLoading());

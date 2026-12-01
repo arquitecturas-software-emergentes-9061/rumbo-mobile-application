@@ -88,7 +88,8 @@ class Session {
     await tester.pump();
   }
 
-  void event(Map<Object?, Object?> e) => ar.incoming.add(e);
+  void event(Map<Object?, Object?> e) =>
+      ar.incoming.add({'timestampUtc': now.toIso8601String(), ...e});
 
   Future<void> dispose() async {
     coordinator.dispose();
@@ -99,7 +100,7 @@ class Session {
 }
 
 void main() {
-  testWidgets('a doorway stays active until the visitor confirms arrival', (
+  testWidgets('a doorway completes automatically after the preceding segment', (
     tester,
   ) async {
     final s = Session();
@@ -107,7 +108,7 @@ void main() {
     await s.openTracking(tester);
     expect(
       (s.ar.messages['ReceiveRoute']!.last as Map)['confirmArrivalAtDoor'],
-      isTrue,
+      isNull,
     );
     s.event({
       'state': 'calibration_accepted',
@@ -120,10 +121,13 @@ void main() {
     await tester.pump();
     expect(s.cubit.state.arrived, isFalse);
     s.event({
-      'state': 'door_confirmation_ready',
+      'state': 'segment_changed',
       'reason': 'sessionId=${s.arSession};activeNodeId=b',
     });
-    s.event({'state': 'confirm_door_arrival'});
+    s.event({
+      'state': 'arrived',
+      'reason': 'sessionId=${s.arSession};activeNodeId=b',
+    });
     await tester.pump();
     expect(s.cubit.state.arrived, isTrue);
     await tester.runAsync(s.dispose);
@@ -140,6 +144,10 @@ void main() {
         'reason': 'sessionId=${s.arSession}',
       });
       await tester.pump();
+      s.event({
+        'state': 'segment_changed',
+        'reason': 'sessionId=${s.arSession};activeNodeId=b',
+      });
       s.event({
         'state': 'arrived',
         'reason': 'sessionId=${s.arSession};activeNodeId=b',
@@ -194,7 +202,10 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 2));
       expect(s.cubit.state.mode, GuidanceMode.fallback);
-      expect(s.cubit.state.message, 'Se perdió el tracking. Continúa en 2D.');
+      expect(
+        s.cubit.state.message,
+        'Se perdió el seguimiento de la cámara. Continúa en 2D.',
+      );
       expect(s.cubit.state.route, isNotNull);
       expect(s.ar.suspends, 1);
       await tester.runAsync(s.dispose);

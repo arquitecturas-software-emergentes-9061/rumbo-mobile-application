@@ -161,6 +161,7 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
       widget.navigation,
       _ar,
       onTurn: widget.voice?.onArTurn,
+      onTrackingPaused: widget.voice?.pauseArTurns,
     );
     _startAfterDestinationSelection();
   }
@@ -315,7 +316,11 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
             ),
           if (state.mode == GuidanceMode.fallback) ...[
             const SizedBox(height: 16),
-            ArPausedBanner(message: state.message),
+            ArPausedBanner(
+              message: state.fallbackReason.isEmpty
+                  ? state.message
+                  : state.fallbackReason,
+            ),
           ],
           if (state.canConfirmArrival && destinationName != null)
             OutlinedButton.icon(
