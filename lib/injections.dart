@@ -19,6 +19,11 @@ import 'package:rumbo_mobile_application/navigation/infrastructure/data_sources/
 import 'package:rumbo_mobile_application/navigation/infrastructure/data_sources/destination_remote_data_source.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/data_sources/destination_sample_data_source.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/repositories/destination_repository_impl.dart';
+import 'analytics/application/feedback_outbox.dart';
+import 'analytics/application/navigation_session_recorder.dart';
+import 'analytics/domain/feedback_repository.dart';
+import 'analytics/infrastructure/feedback_http_repository.dart';
+import 'analytics/infrastructure/secure_feedback_store.dart';
 import 'communications/application/notification_center_cubit.dart';
 import 'communications/domain/notification_repository.dart';
 import 'communications/infrastructure/notification_http_repository.dart';
@@ -102,6 +107,9 @@ Future<void> setupDependencies() async {
     session.addListener(() {
       if (session.state is Unauthenticated || session.state is SessionExpired) {
         serviceLocator<PublishedModelSyncService>().clear();
+        serviceLocator<NavigationSessionRecorder>().dismiss();
+      } else if (session.state is Authenticated) {
+        serviceLocator<FeedbackOutbox>().flush();
       }
     });
     return session;
@@ -122,12 +130,38 @@ Future<void> setupDependencies() async {
     ),
   );
   serviceLocator.registerLazySingleton<IndoorNavigationCubit>(
-    () => IndoorNavigationCubit(
-      serviceLocator<IndoorNavigationRepository>(),
-      AndroidNavigationScanService(
-        serviceLocator<BlePlatformDataProvider>(),
-        serviceLocator<BlePermissionService>(),
-      ),
+    () {
+      final navigation = IndoorNavigationCubit(
+        serviceLocator<IndoorNavigationRepository>(),
+        AndroidNavigationScanService(
+          serviceLocator<BlePlatformDataProvider>(),
+          serviceLocator<BlePermissionService>(),
+        ),
+      );
+      serviceLocator<NavigationSessionRecorder>().attach(navigation);
+      return navigation;
+    },
+  );
+  serviceLocator.registerLazySingleton<FeedbackRepository>(
+    () => FeedbackHttpRepository(
+      serviceLocator<AuthorizedClient>(),
+      serviceLocator<ApiConfiguration>(),
+    ),
+  );
+  serviceLocator.registerLazySingleton<FeedbackStore>(
+    () => SecureFeedbackStore(serviceLocator<FlutterSecureStorage>()),
+  );
+  serviceLocator.registerLazySingleton<FeedbackOutbox>(
+    () => FeedbackOutbox(
+      serviceLocator<FeedbackRepository>(),
+      serviceLocator<FeedbackStore>(),
+      account: () => serviceLocator<SessionFacade>().userId,
+    ),
+  );
+  serviceLocator.registerLazySingleton<NavigationSessionRecorder>(
+    () => NavigationSessionRecorder(
+      serviceLocator<FeedbackOutbox>(),
+      account: () => serviceLocator<SessionFacade>().userId,
     ),
   );
   serviceLocator.registerLazySingleton<PublishedModelRepository>(
