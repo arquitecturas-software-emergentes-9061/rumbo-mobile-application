@@ -1,0 +1,75 @@
+name: Rumbo Android with Unity
+
+on:
+  workflow_dispatch:
+    inputs:
+      distribute:
+        description: Send the verified APK to Firebase testers
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rumbo-android-main
+  cancel-in-progress: false
+
+jobs:
+  android:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Windows, X64, rumbo-unity]
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out Mobile
+        uses: actions/checkout@v4
+        with:
+          path: rumbo-mobile-application
+          persist-credentials: false
+      - name: Check out Unity main
+        uses: actions/checkout@v4
+        with:
+          repository: arquitecturas-software-emergentes-9061/rumbo-ar-unity
+          ref: refs/heads/main
+          path: rumbo-ar-unity
+          token: ${{ secrets.RUMBO_UNITY_READ_TOKEN || github.token }}
+          persist-credentials: false
+      - name: Export Unity and build verified APK
+        working-directory: rumbo-mobile-application
+        run: ./scripts/build-distribution-apk.ps1 -BuildNumber (1000 + [int]$env:GITHUB_RUN_NUMBER)
+      - name: Retain APK and revision notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: rumbo-android-${{ github.run_number }}
+          path: |
+            rumbo-mobile-application/build/app/outputs/flutter-apk/app-debug.apk
+            rumbo-mobile-application/build/rumbo-distribution/release-notes.txt
+          if-no-files-found: error
+      - name: Distribute to Firebase testers
+        if: inputs.distribute || (github.event_name == 'push' && vars.RUMBO_AUTO_DISTRIBUTE == 'true')
+        working-directory: rumbo-mobile-application
+        env:
+          FIREBASE_APP_ID: ${{ vars.RUMBO_FIREBASE_APP_ID }}
+          FIREBASE_TESTER_GROUP: ${{ vars.RUMBO_FIREBASE_TESTER_GROUP }}
+          FIREBASE_CREDENTIALS_JSON: ${{ secrets.RUMBO_FIREBASE_CREDENTIALS_JSON }}
+        run: |
+          if (!$env:FIREBASE_APP_ID -or !$env:FIREBASE_TESTER_GROUP -or !$env:FIREBASE_CREDENTIALS_JSON) {
+            throw 'Configure the Firebase app ID, tester group and service account credential.'
+          }
+          $credential = Join-Path $env:RUNNER_TEMP ('rumbo-firebase-' + [guid]::NewGuid() + '.json')
+          try {
+            Set-Content -LiteralPath $credential -Value $env:FIREBASE_CREDENTIALS_JSON -NoNewline
+            $env:GOOGLE_APPLICATION_CREDENTIALS = $credential
+            Remove-Item Env:FIREBASE_CREDENTIALS_JSON
+            firebase appdistribution:distribute build/app/outputs/flutter-apk/app-debug.apk `
+              --app $env:FIREBASE_APP_ID --groups $env:FIREBASE_TESTER_GROUP `
+              --release-notes-file build/rumbo-distribution/release-notes.txt
+            if ($LASTEXITCODE -ne 0) { throw 'Firebase distribution failed.' }
+          } finally {
+            Remove-Item -LiteralPath $credential -ErrorAction SilentlyContinue
+          }
