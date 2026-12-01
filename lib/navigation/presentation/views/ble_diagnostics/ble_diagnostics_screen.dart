@@ -26,6 +26,8 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
     text: 'e2c56db5-dffb-48d2-b060-d0f5a71096e0',
   );
   final Set<String> _selectedAddresses = {};
+  String _beaconUuid = '';
+  bool _showOtherDevices = false;
   bool _advertisingReference = false;
   bool _advertiserBusy = false;
   String _advertiserMessage = '';
@@ -128,6 +130,29 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
       body: BlocBuilder<BleDiagnosticsBloc, BleDiagnosticsState>(
         builder: (context, state) {
           final bloc = _bloc;
+          final discovered = state.observations
+              .map(
+                (observation) => (
+                  observation: observation,
+                  beacon: RssiWindowService.identity(
+                    observation.manufacturerData,
+                  ),
+                ),
+              )
+              .toList();
+          final beacons = discovered
+              .where(
+                (entry) =>
+                    entry.beacon != null &&
+                    entry.beacon!.uuid
+                        .replaceAll('-', '')
+                        .startsWith(_beaconUuid),
+              )
+              .toList();
+          final otherDevices = discovered
+              .where((entry) => entry.beacon == null)
+              .toList();
+          final showOthers = _showOtherDevices && _beaconUuid.isEmpty;
           return SafeArea(
             child: ListView(
               padding: const EdgeInsets.all(16),
@@ -268,23 +293,63 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                     ),
                   ),
                 const SizedBox(height: 16),
+                TextField(
+                  enabled: !state.isActive,
+                  autocorrect: false,
+                  onChanged: (value) => setState(() {
+                    _beaconUuid = value.trim().toLowerCase().replaceAll(
+                      '-',
+                      '',
+                    );
+                    _selectedAddresses.clear();
+                  }),
+                  decoration: const InputDecoration(
+                    labelText: 'Filtrar por UUID de iBeacon',
+                    hintText: 'Pega el UUID completo o sus primeros caracteres',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 Text(
-                  'Balizas detectadas (${state.observations.length})',
+                  'Balizas iBeacon (${beacons.length})',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const Text(
-                  'Descubre con la pantalla encendida y selecciona las balizas. '
-                  'La captura filtrada puede continuar al minimizar o bloquear.',
+                  'Usa el UUID y el Minor para reconocer cada baliza.',
                 ),
-                if (state.observations.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 16),
-                    child: Text('Todavía no hay dispositivos detectados.'),
+                if (beacons.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      _beaconUuid.isEmpty
+                          ? 'Aún no se detectaron iBeacon. Activa la emisión y pulsa Descubrir.'
+                          : 'Ningún iBeacon coincide con ese UUID.',
+                    ),
                   ),
-                ...state.observations.take(40).map((observation) {
-                  final beacon = RssiWindowService.identity(
-                    observation.manufacturerData,
-                  );
+                if (_beaconUuid.isEmpty && otherDevices.isNotEmpty)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Mostrar otros dispositivos BLE (${otherDevices.length})',
+                    ),
+                    value: _showOtherDevices,
+                    onChanged: state.isActive
+                        ? null
+                        : (show) => setState(() {
+                            _showOtherDevices = show;
+                            if (!show) {
+                              _selectedAddresses.removeAll(
+                                otherDevices.map(
+                                  (entry) => entry.observation.deviceId,
+                                ),
+                              );
+                            }
+                          }),
+                  ),
+                ...[...beacons, if (showOthers) ...otherDevices].take(40).map((
+                  entry,
+                ) {
+                  final (observation: observation, beacon: beacon) = entry;
                   final advertisedName = observation.name.trim();
                   final beaconLabel = beacon == null
                       ? null

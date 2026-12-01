@@ -183,6 +183,42 @@ void main() {
     expect(repository.stopCalls, 0);
   });
 
+  test('busy discovery keeps the iBeacon when the results fill up', () async {
+    final time = DateTime.utc(2026);
+    final finished = bloc.stream.firstWhere(
+      (state) => state.status == 'idle' && state.message == 'done',
+    );
+    repository.controller.add(
+      BleObservationReceived(
+        BleObservation(
+          deviceId: 'beacon',
+          rssi: -70,
+          observedAt: time,
+          manufacturerData:
+              '004C:02151111111111111111111111111111111100010001C5',
+        ),
+      ),
+    );
+    for (var index = 0; index < 100; index++) {
+      repository.controller.add(
+        BleObservationReceived(
+          BleObservation(
+            deviceId: 'other-$index',
+            rssi: -50,
+            observedAt: time.add(Duration(seconds: index + 1)),
+          ),
+        ),
+      );
+    }
+    repository.controller.add(const BleScanStatusChanged('idle', 'done'));
+
+    final state = await finished;
+    final ids = state.observations.map((observation) => observation.deviceId);
+    expect(ids, hasLength(100));
+    expect(ids, contains('beacon'));
+    expect(ids, isNot(contains('other-0')));
+  });
+
   test('exports the CSV only after capture is inactive', () async {
     final active = bloc.stream.firstWhere(
       (state) => state.status == 'scanning',

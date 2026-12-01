@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:rumbo_mobile_application/navigation/application/ble_diagnostics_facade_service.dart';
 import 'package:rumbo_mobile_application/navigation/domain/entities/ble_observation.dart';
 import 'package:rumbo_mobile_application/navigation/domain/entities/ble_scan_event.dart';
+import 'package:rumbo_mobile_application/navigation/domain/services/rssi_window_service.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/models/android_ble_session_configuration.dart';
 import 'package:rumbo_mobile_application/navigation/presentation/views/ble_diagnostics/bloc/ble_diagnostics_event.dart';
 import 'package:rumbo_mobile_application/navigation/presentation/views/ble_diagnostics/bloc/ble_diagnostics_state.dart';
@@ -207,7 +208,14 @@ class BleDiagnosticsBloc
       case BleObservationReceived(:final observation):
         _latest[observation.deviceId] = observation;
         if (_latest.length > 100) {
-          final oldest = _latest.values.reduce(
+          final otherDevices = _latest.values.where(
+            (entry) =>
+                RssiWindowService.identity(entry.manufacturerData) == null,
+          );
+          final candidates = otherDevices.isEmpty
+              ? _latest.values
+              : otherDevices;
+          final oldest = candidates.reduce(
             (a, b) => a.observedAt.isBefore(b.observedAt) ? a : b,
           );
           _latest.remove(oldest.deviceId);
