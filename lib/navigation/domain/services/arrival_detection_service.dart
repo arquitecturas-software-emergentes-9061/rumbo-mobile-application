@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../entities/indoor_navigation.dart';
 
 /// Distance to the destination measured by the AR session (visual-inertial
@@ -123,7 +125,7 @@ class ArrivalDetectionService {
     _snoozedUntil = now.add(duration);
   }
 
-  ArrivalDecision onBle(IndoorPosition position) {
+  ArrivalDecision onBle(IndoorPosition position, {DateTime? now}) {
     final destination = _destination;
     if (destination == null) return ArrivalDecision.enRoute;
     if (_lastBle != null && !position.observedAt.isAfter(_lastBle!)) {
@@ -131,6 +133,10 @@ class ArrivalDetectionService {
     }
     _lastBle = position.observedAt;
     if (!position.reliable ||
+        position.userConfirmed ||
+        (now != null &&
+            (position.observedAt.isAfter(now) ||
+                now.difference(position.observedAt) > maximumAge)) ||
         position.siteId != _siteId ||
         position.modelVersionId != _modelVersionId) {
       _clearBle();
@@ -140,8 +146,18 @@ class ArrivalDetectionService {
     _lastReliableFixOnDestinationFloor =
         position.floorId == destination.floorId &&
         position.planVersionId == destination.planVersionId;
+    final scale = position.metersPerUnit;
+    final dx = position.x - destination.x;
+    final dy = position.y - destination.y;
+    final meters = scale == null ? null : math.sqrt(dx * dx + dy * dy) * scale;
     final atDestination =
-        _lastReliableFixOnDestinationFloor && position.nodeId == destination.id;
+        _lastReliableFixOnDestinationFloor &&
+        position.nodeId == destination.id &&
+        dx.isFinite &&
+        dy.isFinite &&
+        (scale == null
+            ? dx == 0 && dy == 0
+            : scale > 0 && meters!.isFinite && meters <= arrivalRadiusMeters);
     if (!atDestination) {
       _clearBle();
       return ArrivalDecision.enRoute;

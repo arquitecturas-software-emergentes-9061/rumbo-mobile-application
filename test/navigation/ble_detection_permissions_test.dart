@@ -74,6 +74,8 @@ class FakeScan implements NavigationScanService {
 }
 
 class FakeRepository implements IndoorNavigationRepository {
+  @override
+  Future<Map<BeaconIdentifier, String>> beaconNames(String siteId) async => {};
   FakeRepository(this.registered);
   final Set<BeaconIdentifier> registered;
   final resolved = <List<BeaconIdentifier>>[];

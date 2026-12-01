@@ -31,13 +31,13 @@ class NavigationArCoordinator {
   bool active = false, _ready = false, _normal = false, _everTracked = false;
   bool _canAlignHeading = false;
   bool _manualFixSent = false;
-  bool _confirmDoor = false, _doorReady = false;
   int _generation = 0;
   String? _arSession;
   PublishedRoute? _route;
   List<RouteNode> _nodes = [];
   Map<String, Object> _context = {};
   DateTime? _sentFix;
+  String? _sentFixNode;
   int? _progressSent;
   String _status = 'Preparando cámara…';
 
@@ -75,15 +75,11 @@ class NavigationArCoordinator {
     };
     _route = route;
     _nodes = nodes;
-    _confirmDoor =
-        nodes.last.id == route.nodes.last.id &&
-        route.legKinds.isNotEmpty &&
-        route.legKinds.last == 'DOORWAY';
-    _doorReady = false;
     _ready = _normal = _everTracked = false;
     _canAlignHeading = false;
     _manualFixSent = false;
     _sentFix = null;
+    _sentFixNode = null;
     _progressSent = 0;
     _status = 'Preparando cámara…';
     active = true;
@@ -137,7 +133,6 @@ class NavigationArCoordinator {
             'originNodeId': _nodes.first.id,
             'destinationNodeId': _nodes.last.id,
             'activeNodeId': _nodes[1].id,
-            if (_confirmDoor) 'confirmArrivalAtDoor': true,
             'nodes': [
               for (final node in _nodes)
                 {
@@ -178,13 +173,14 @@ class NavigationArCoordinator {
         case 'lost':
         case 'limited':
           _normal = false;
+          _canAlignHeading = false;
           if (_everTracked) {
-            await _setStatus('Recuperando el tracking…');
             _scheduleFallback(
               const Duration(seconds: 2),
-              'Se perdió el tracking. Continúa en 2D.',
+              'Se perdió el seguimiento de la cámara. Continúa en 2D.',
             );
           }
+          await _setStatus('Recuperando el tracking…');
         case 'unsupported':
         case 'permission_denied':
           await _fallback('No se pudo activar la cámara. Continúa en 2D.');
@@ -195,6 +191,7 @@ class NavigationArCoordinator {
           await _fallback('Recorrido finalizado.', suspend: false);
           await navigation.stop();
         case 'heading_alignment_ready':
+          if (!_normal || !_ready) return;
           _canAlignHeading = true;
           await _setStatus(_alignInstruction);
         case 'heading_alignment_unavailable':
@@ -205,17 +202,20 @@ class NavigationArCoordinator {
             await _setStatus('Esperando que se confirme tu posición.');
           }
         case 'align_heading':
-          if (_canAlignHeading) await bridge.send('ConfirmHeading', '');
+          if (_normal && _canAlignHeading) {
+            await bridge.send('ConfirmHeading', '');
+          }
         case 'calibration_accepted':
+          if (!_normal || !_ready || parts['sessionId'] != _arSession) return;
           _canAlignHeading = false;
           navigation.arCalibrated();
           _deadline?.cancel();
           await _setStatus('Guía AR activa');
         case 'calibration_required':
           _canAlignHeading = false;
-          _doorReady = false;
           navigation.arCalibrationLost();
           _sentFix = null;
+          _sentFixNode = null;
           await _setStatus('Buscando una referencia para recalibrar…');
           _scheduleFallback(
             const Duration(seconds: 45),
@@ -223,25 +223,27 @@ class NavigationArCoordinator {
           );
         case 'recalibrate':
           await bridge.send('InvalidateCalibration', 'user_requested');
-        case 'door_confirmation_ready':
-          _doorReady = _confirmDoor && parts['activeNodeId'] == _nodes.last.id;
-        case 'confirm_door_arrival':
-          if (_doorReady && _normal) {
-            navigation.acceptArProgress(_nodes.last.id, arrived: true);
-          }
         case 'segment_changed':
         case 'arrived':
           final node = parts['activeNodeId'];
-          if (node == null || (_confirmDoor && state == 'arrived')) return;
-          navigation.acceptArProgress(node, arrived: state == 'arrived');
-          if (state == 'arrived') {
-            await _fallback(
-              node == _route?.nodes.last.id
-                  ? 'Has llegado a tu destino.'
-                  : 'Completa el cambio de piso en 2D.',
-            );
+          final observedAt = DateTime.tryParse('${event['timestampUtc']}');
+          if (!_ready ||
+              !_normal ||
+              node == null ||
+              parts['sessionId'] != _arSession ||
+              observedAt == null ||
+              observedAt.isAfter(navigation.clock()) ||
+              navigation.clock().difference(observedAt) >
+                  const Duration(seconds: 2)) {
+            return;
+          }
+          final finished = state == 'arrived';
+          final accepted = navigation.acceptArProgress(node, arrived: finished);
+          if (accepted && finished && !navigation.state.arrived) {
+            await _fallback('Completa el cambio de piso en 2D.');
           }
         case 'guidance':
+          if (!_normal || !navigation.state.spatialReferenceReady) return;
           final text = switch (parts['turn']) {
             'left' => 'Gira a la izquierda',
             'right' => 'Gira a la derecha',
@@ -282,7 +284,8 @@ class NavigationArCoordinator {
         !identical(state.route, _route) ||
         position?.floorId != _context['floorId'] ||
         position?.planVersionId != _nodes.first.planVersionId) {
-      final message = state.routeInvalid
+      final message =
+          state.routeInvalid || state.quality != LocationQuality.located
           ? state.message
           : 'Continúa en el mapa 2D.';
       await _fallback(message);
@@ -339,13 +342,20 @@ class NavigationArCoordinator {
     final maxAge = pos.userConfirmed
         ? IndoorNavigationCubit.manualOriginLifetime
         : const Duration(seconds: 2);
-    if (DateTime.now().difference(pos.observedAt) >= maxAge ||
+    if (navigation.clock().difference(pos.observedAt) >= maxAge ||
         (pos.userConfirmed &&
             (_manualFixSent || state.spatialReferenceReady))) {
       return;
     }
+    if (state.spatialReferenceReady) {
+      // The API returns a snapped map node. Reusing it while the camera moves
+      // would pull the AR frame along with the visitor on the same segment.
+      final reached = state.route!.nodes[state.progress!.nodeIndex];
+      if (pos.nodeId == _sentFixNode || pos.nodeId != reached.id) return;
+    }
     if (pos.userConfirmed) _manualFixSent = true;
     _sentFix = pos.observedAt;
+    _sentFixNode = pos.nodeId;
     await bridge.send('ReceivePositionFix', {
       ..._context,
       'nodeId': pos.nodeId,

@@ -41,6 +41,7 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
   String _advertiserMessage = '';
   List<PublishedSite> _sites = const [];
   Set<BeaconIdentifier> _inventory = const {};
+  Map<BeaconIdentifier, String> _beaconNames = const {};
   PublishedIndoorModel? _model;
   String? _siteId, _floorId, _nodeId, _surveyMessage;
   bool _surveyLoading = false, _savingSurvey = false;
@@ -85,8 +86,10 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
       _model = null;
       _captureTarget = null;
       _inventory = const {};
+      _beaconNames = const {};
       _surveyLoading = true;
     });
+    unawaited(_loadBeaconNames(site));
     try {
       final model = await serviceLocator<PublishedModelSyncService>()
           .synchronize(site);
@@ -111,6 +114,16 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
       }
     } finally {
       if (mounted) setState(() => _surveyLoading = false);
+    }
+  }
+
+  Future<void> _loadBeaconNames(String site) async {
+    try {
+      final names = await serviceLocator<IndoorNavigationRepository>()
+          .beaconNames(site);
+      if (mounted && _siteId == site) setState(() => _beaconNames = names);
+    } on Exception {
+      // The iBeacon identity remains available without access to Planning.
     }
   }
 
@@ -576,11 +589,21 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                 if (beacons.isEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Text(
-                      _beaconUuid.isEmpty
-                          ? 'Aún no se detectaron iBeacon. Activa la emisión y pulsa Descubrir.'
-                          : 'Ningún iBeacon coincide con ese UUID.',
-                    ),
+                    child: Text(switch (state.status) {
+                      'starting' || 'discovering' => 'Buscando iBeacons…',
+                      'noDevices' => 'No se detectaron dispositivos BLE.',
+                      'bluetoothOff' ||
+                      'permissionsDenied' ||
+                      'locationOff' => _statusLabel(state.status),
+                      'noBeacons' => state.message,
+                      'discoveryComplete'
+                          when otherDevices.isNotEmpty &&
+                              otherDevices.length == discovered.length =>
+                        'Se detectaron dispositivos Bluetooth, pero ningún iBeacon.',
+                      _ when _beaconUuid.isNotEmpty =>
+                        'Ningún iBeacon coincide con ese UUID.',
+                      _ => 'Pulsa Descubrir para buscar iBeacons cercanos.',
+                    }),
                   ),
                 if (_beaconUuid.isEmpty && otherDevices.isNotEmpty)
                   SwitchListTile(
@@ -609,7 +632,8 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                   final advertisedName = observation.name.trim();
                   final beaconLabel = beacon == null
                       ? null
-                      : 'iBeacon · Major ${beacon.major} · Minor ${beacon.minor}';
+                      : 'iBeacon · UUID …${beacon.uuid.substring(32)} · Major ${beacon.major} · Minor ${beacon.minor}';
+                  final beaconName = _beaconNames[beacon];
                   return CheckboxListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
@@ -626,14 +650,15 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                             });
                           },
                     title: Text(
-                      advertisedName.isNotEmpty
-                          ? advertisedName
-                          : beaconLabel ?? 'Dispositivo BLE sin nombre',
+                      beaconName ??
+                          beaconLabel ??
+                          (advertisedName.isNotEmpty
+                              ? advertisedName
+                              : 'Dispositivo BLE sin nombre'),
                     ),
                     subtitle: Text(
                       [
-                        if (advertisedName.isNotEmpty && beaconLabel != null)
-                          beaconLabel,
+                        if (beaconName != null) beaconLabel!,
                         if (beacon != null) 'UUID ${beacon.uuid}',
                         'MAC ${observation.deviceId} · ${observation.rssi} dBm',
                       ].join('\n'),
@@ -655,7 +680,9 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
     'scanning' => 'Escaneando',
     'paused' => 'Pausa del ciclo',
     'empty' => 'Sin balizas en esta ventana',
-    'noDevices' => 'No se detectaron balizas',
+    'noDevices' => 'No se detectaron dispositivos BLE',
+    'noBeacons' => 'Sin iBeacons',
+    'discoveryComplete' => 'Descubrimiento finalizado',
     'bluetoothOff' => 'Bluetooth apagado',
     'permissionsDenied' => 'Permisos denegados',
     'locationOff' => 'Ubicación del dispositivo apagada',
