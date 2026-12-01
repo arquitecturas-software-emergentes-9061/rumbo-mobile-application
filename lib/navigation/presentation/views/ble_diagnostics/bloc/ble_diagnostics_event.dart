@@ -1,4 +1,5 @@
 import 'package:rumbo_mobile_application/navigation/domain/entities/ble_scan_event.dart';
+import 'package:rumbo_mobile_application/navigation/domain/entities/beacon_identifier.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/models/android_ble_session_configuration.dart';
 
 sealed class BleDiagnosticsEvent {
@@ -18,9 +19,10 @@ class BleDiscoveryRequested extends BleDiagnosticsEvent {
 }
 
 class BleCaptureRequested extends BleDiagnosticsEvent {
-  const BleCaptureRequested(this.configuration);
+  const BleCaptureRequested(this.configuration, {this.surveyInventory});
 
   final AndroidBleSessionConfiguration configuration;
+  final Set<BeaconIdentifier>? surveyInventory;
 }
 
 class BleScanStopRequested extends BleDiagnosticsEvent {

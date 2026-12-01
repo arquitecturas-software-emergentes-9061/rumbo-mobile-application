@@ -2,15 +2,23 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../injections.dart';
+import '../../../../planning/application/published_model_sync_service.dart';
+import '../../../../planning/domain/published_indoor_model.dart';
+import '../../../domain/entities/beacon_identifier.dart';
+import '../../../domain/repositories/indoor_navigation_repository.dart';
+import '../../../domain/repositories/signal_survey_repository.dart';
 import 'package:rumbo_mobile_application/navigation/domain/services/rssi_window_service.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/models/android_ble_session_configuration.dart';
 import 'package:rumbo_mobile_application/navigation/presentation/views/ble_diagnostics/bloc/ble_diagnostics_bloc.dart';
 import 'package:rumbo_mobile_application/navigation/presentation/views/ble_diagnostics/bloc/ble_diagnostics_event.dart';
 import 'package:rumbo_mobile_application/navigation/presentation/views/ble_diagnostics/bloc/ble_diagnostics_state.dart';
 
-/// Developer-only capture tool, intentionally separate from the product UI.
+/// BLE diagnostics and published-node signal surveys for clinic administrators.
 class BleDiagnosticsScreen extends StatefulWidget {
-  const BleDiagnosticsScreen({super.key});
+  const BleDiagnosticsScreen({this.canSaveSurvey = false, super.key});
+
+  final bool canSaveSurvey;
 
   @override
   State<BleDiagnosticsScreen> createState() => _BleDiagnosticsScreenState();
@@ -26,15 +34,84 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
     text: 'e2c56db5-dffb-48d2-b060-d0f5a71096e0',
   );
   final Set<String> _selectedAddresses = {};
+  String _beaconUuid = '';
+  bool _showOtherDevices = false;
   bool _advertisingReference = false;
   bool _advertiserBusy = false;
   String _advertiserMessage = '';
+  List<PublishedSite> _sites = const [];
+  Set<BeaconIdentifier> _inventory = const {};
+  PublishedIndoorModel? _model;
+  String? _siteId, _floorId, _nodeId, _surveyMessage;
+  bool _surveyLoading = false, _savingSurvey = false;
+  ({String site, String version, String floor, String node})? _captureTarget;
 
   @override
   void initState() {
     super.initState();
     _bloc = context.read<BleDiagnosticsBloc>();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.canSaveSurvey) unawaited(_loadSites());
+  }
+
+  Future<void> _loadSites() async {
+    setState(() => _surveyLoading = true);
+    try {
+      final sites = await serviceLocator<PublishedModelSyncService>()
+          .listSites();
+      if (mounted) {
+        setState(() {
+          _sites = sites;
+          _surveyMessage = sites.isEmpty
+              ? 'No tienes sedes con planos publicados.'
+              : null;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _surveyMessage = 'No se pudieron cargar las sedes. Reintenta.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _surveyLoading = false);
+    }
+  }
+
+  Future<void> _selectSite(String site) async {
+    setState(() {
+      _siteId = site;
+      _floorId = _nodeId = _surveyMessage = null;
+      _model = null;
+      _captureTarget = null;
+      _inventory = const {};
+      _surveyLoading = true;
+    });
+    try {
+      final model = await serviceLocator<PublishedModelSyncService>()
+          .synchronize(site);
+      final inventory = await serviceLocator<IndoorNavigationRepository>()
+          .beacons(site);
+      if (mounted) {
+        setState(() {
+          _model = model;
+          _inventory = inventory;
+          if (inventory.length < 2) {
+            _surveyMessage =
+                'La sede necesita dos balizas iBeacon activas en el plano.';
+          }
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _surveyMessage =
+              'No se pudo cargar el plano o su inventario. Reintenta.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _surveyLoading = false);
+    }
   }
 
   @override
@@ -57,21 +134,201 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
     super.dispose();
   }
 
-  void _startCapture() {
+  void _startCapture({bool forSurvey = false}) {
     try {
+      final addresses = forSurvey
+          ? _bloc.state.observations
+                .where(
+                  (observation) => _inventory.contains(
+                    RssiWindowService.identity(observation.manufacturerData),
+                  ),
+                )
+                .map((observation) => observation.deviceId)
+                .toSet()
+          : _selectedAddresses;
+      if (forSurvey) {
+        final detected = _bloc.state.observations
+            .map(
+              (observation) =>
+                  RssiWindowService.identity(observation.manufacturerData),
+            )
+            .toSet()
+            .intersection(_inventory);
+        if (detected.length < 2) {
+          throw const FormatException(
+            'Pulsa Descubrir con al menos dos balizas registradas emitiendo.',
+          );
+        }
+      }
       final config = AndroidBleSessionConfiguration(
-        referenceLocation: _location.text,
-        condition: _condition.text,
-        deviceAddresses: _selectedAddresses,
-        serviceUuids: _serviceUuids.text.split(','),
+        referenceLocation: forSurvey ? _nodeId! : _location.text,
+        condition: forSurvey ? 'quieto' : _condition.text,
+        deviceAddresses: addresses,
+        serviceUuids: forSurvey ? const [] : _serviceUuids.text.split(','),
       );
-      context.read<BleDiagnosticsBloc>().add(BleCaptureRequested(config));
+      setState(() {
+        _surveyMessage = null;
+        _captureTarget = forSurvey
+            ? (
+                site: _model!.siteId,
+                version: _model!.versionId,
+                floor: _floorId!,
+                node: _nodeId!,
+              )
+            : null;
+      });
+      _bloc.add(
+        BleCaptureRequested(
+          config,
+          surveyInventory: forSurvey ? _inventory : null,
+        ),
+      );
     } on FormatException catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(error.message)));
     }
+  }
+
+  Future<void> _saveSurvey(CapturedSignals capture) async {
+    final target = _captureTarget;
+    if (target == null || _savingSurvey) return;
+    setState(() => _savingSurvey = true);
+    try {
+      await serviceLocator<SignalSurveyRepository>().register(
+        siteId: target.site,
+        modelVersionId: target.version,
+        floorId: target.floor,
+        nodeId: target.node,
+        capturedAt: capture.capturedAt,
+        signals: capture.signals,
+      );
+      if (mounted) {
+        setState(() {
+          _captureTarget = null;
+          _surveyMessage = 'Medición guardada.';
+        });
+      }
+    } on FormatException catch (error) {
+      if (mounted) setState(() => _surveyMessage = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _surveyMessage =
+              'No se pudo conectar para guardar. Puedes reintentar.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingSurvey = false);
+    }
+  }
+
+  List<Widget> _surveyControls(BleDiagnosticsState state) {
+    final model = _model;
+    final nodes =
+        model?.nodes.where((node) => node.floorId == _floorId) ??
+        const <PublishedNode>[];
+    final names = {
+      for (final destination
+          in model?.destinations ?? const <PublishedDestination>[])
+        destination.nodeId: destination.name,
+    };
+    final locked =
+        state.isActive || state.busy || _surveyLoading || _savingSurvey;
+    final capture = state.survey;
+    return [
+      Text(
+        'Medición en plano publicado',
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      const Text(
+        'Selecciona el nodo en el que estás. Pulsa Descubrir, captura la señal sin moverte y luego detén la captura.',
+      ),
+      DropdownButton<String>(
+        value: _siteId,
+        isExpanded: true,
+        hint: const Text('Selecciona la sede'),
+        items: [
+          for (final site in _sites)
+            DropdownMenuItem(value: site.id, child: Text(site.name)),
+        ],
+        onChanged: locked
+            ? null
+            : (site) {
+                if (site != null) unawaited(_selectSite(site));
+              },
+      ),
+      if (_sites.isEmpty && !_surveyLoading)
+        TextButton(onPressed: _loadSites, child: const Text('Recargar sedes')),
+      if (_siteId case final site?)
+        TextButton(
+          onPressed: locked ? null : () => unawaited(_selectSite(site)),
+          child: const Text('Actualizar plano e inventario'),
+        ),
+      if (model != null) ...[
+        DropdownButton<String>(
+          value: _floorId,
+          isExpanded: true,
+          hint: const Text('Selecciona el piso'),
+          items: [
+            for (final plan in model.plans)
+              DropdownMenuItem(value: plan.floorId, child: Text(plan.name)),
+          ],
+          onChanged: locked
+              ? null
+              : (floor) => setState(() {
+                  _floorId = floor;
+                  _nodeId = null;
+                  _captureTarget = null;
+                }),
+        ),
+        DropdownButton<String>(
+          value: _nodeId,
+          isExpanded: true,
+          hint: const Text('Selecciona el nodo publicado'),
+          items: [
+            for (final node in nodes)
+              DropdownMenuItem(
+                value: node.id,
+                child: Text(
+                  '${names[node.id] ?? node.type} · ${node.x.toStringAsFixed(1)}, ${node.y.toStringAsFixed(1)}',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: locked
+              ? null
+              : (node) => setState(() {
+                  _nodeId = node;
+                  _captureTarget = null;
+                }),
+        ),
+        OutlinedButton.icon(
+          onPressed: locked || _nodeId == null || _inventory.length < 2
+              ? null
+              : () => _startCapture(forSurvey: true),
+          icon: const Icon(Icons.sensors),
+          label: const Text('Capturar RSSI del nodo'),
+        ),
+      ],
+      if (_captureTarget != null && capture != null) ...[
+        Text(
+          '${capture.signals.length} balizas con lecturas estables. Se necesitan al menos dos.',
+        ),
+        FilledButton.icon(
+          onPressed: locked || capture.signals.length < 2
+              ? null
+              : () => _saveSurvey(capture),
+          icon: const Icon(Icons.cloud_upload_outlined),
+          label: const Text('Guardar medición'),
+        ),
+      ],
+      if (_surveyLoading || _savingSurvey) const LinearProgressIndicator(),
+      if (_surveyMessage case final message?)
+        Semantics(liveRegion: true, child: Text(message)),
+      const Divider(height: 28),
+    ];
   }
 
   Future<void> _toggleReferenceAdvertiser() async {
@@ -128,10 +385,34 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
       body: BlocBuilder<BleDiagnosticsBloc, BleDiagnosticsState>(
         builder: (context, state) {
           final bloc = _bloc;
+          final discovered = state.observations
+              .map(
+                (observation) => (
+                  observation: observation,
+                  beacon: RssiWindowService.identity(
+                    observation.manufacturerData,
+                  ),
+                ),
+              )
+              .toList();
+          final beacons = discovered
+              .where(
+                (entry) =>
+                    entry.beacon != null &&
+                    entry.beacon!.uuid
+                        .replaceAll('-', '')
+                        .startsWith(_beaconUuid),
+              )
+              .toList();
+          final otherDevices = discovered
+              .where((entry) => entry.beacon == null)
+              .toList();
+          final showOthers = _showOtherDevices && _beaconUuid.isEmpty;
           return SafeArea(
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (widget.canSaveSurvey) ..._surveyControls(state),
                 const Text(
                   'Herramienta de desarrollo: no es una pantalla final. '
                   'RSSI no equivale directamente a distancia.',
@@ -227,7 +508,7 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                     FilledButton.icon(
                       onPressed: state.busy || state.isActive
                           ? null
-                          : _startCapture,
+                          : () => _startCapture(),
                       icon: const Icon(Icons.fiber_manual_record),
                       label: const Text('Capturar RSSI'),
                     ),
@@ -268,23 +549,63 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                     ),
                   ),
                 const SizedBox(height: 16),
+                TextField(
+                  enabled: !state.isActive,
+                  autocorrect: false,
+                  onChanged: (value) => setState(() {
+                    _beaconUuid = value.trim().toLowerCase().replaceAll(
+                      '-',
+                      '',
+                    );
+                    _selectedAddresses.clear();
+                  }),
+                  decoration: const InputDecoration(
+                    labelText: 'Filtrar por UUID de iBeacon',
+                    hintText: 'Pega el UUID completo o sus primeros caracteres',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 Text(
-                  'Balizas detectadas (${state.observations.length})',
+                  'Balizas iBeacon (${beacons.length})',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const Text(
-                  'Descubre con la pantalla encendida y selecciona las balizas. '
-                  'La captura filtrada puede continuar al minimizar o bloquear.',
+                  'Usa el UUID y el Minor para reconocer cada baliza.',
                 ),
-                if (state.observations.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 16),
-                    child: Text('Todavía no hay dispositivos detectados.'),
+                if (beacons.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      _beaconUuid.isEmpty
+                          ? 'Aún no se detectaron iBeacon. Activa la emisión y pulsa Descubrir.'
+                          : 'Ningún iBeacon coincide con ese UUID.',
+                    ),
                   ),
-                ...state.observations.take(40).map((observation) {
-                  final beacon = RssiWindowService.identity(
-                    observation.manufacturerData,
-                  );
+                if (_beaconUuid.isEmpty && otherDevices.isNotEmpty)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Mostrar otros dispositivos BLE (${otherDevices.length})',
+                    ),
+                    value: _showOtherDevices,
+                    onChanged: state.isActive
+                        ? null
+                        : (show) => setState(() {
+                            _showOtherDevices = show;
+                            if (!show) {
+                              _selectedAddresses.removeAll(
+                                otherDevices.map(
+                                  (entry) => entry.observation.deviceId,
+                                ),
+                              );
+                            }
+                          }),
+                  ),
+                ...[...beacons, if (showOthers) ...otherDevices].take(40).map((
+                  entry,
+                ) {
+                  final (observation: observation, beacon: beacon) = entry;
                   final advertisedName = observation.name.trim();
                   final beaconLabel = beacon == null
                       ? null
