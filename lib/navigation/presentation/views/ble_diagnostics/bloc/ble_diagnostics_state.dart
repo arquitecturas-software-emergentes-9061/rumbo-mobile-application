@@ -1,4 +1,7 @@
 import 'package:rumbo_mobile_application/navigation/domain/entities/ble_observation.dart';
+import 'package:rumbo_mobile_application/navigation/domain/services/rssi_window_service.dart';
+
+typedef CapturedSignals = ({DateTime capturedAt, List<FilteredBeacon> signals});
 
 class BleDiagnosticsState {
   const BleDiagnosticsState({
@@ -8,6 +11,7 @@ class BleDiagnosticsState {
     this.savedCount = 0,
     this.filePath = '',
     this.observations = const [],
+    this.survey,
   });
 
   final String status;
@@ -16,6 +20,7 @@ class BleDiagnosticsState {
   final int savedCount;
   final String filePath;
   final List<BleObservation> observations;
+  final CapturedSignals? survey;
 
   bool get isActive =>
       status == 'starting' ||
@@ -31,6 +36,8 @@ class BleDiagnosticsState {
     int? savedCount,
     String? filePath,
     List<BleObservation>? observations,
+    CapturedSignals? survey,
+    bool clearSurvey = false,
   }) {
     return BleDiagnosticsState(
       status: status ?? this.status,
@@ -39,6 +46,7 @@ class BleDiagnosticsState {
       savedCount: savedCount ?? this.savedCount,
       filePath: filePath ?? this.filePath,
       observations: observations ?? this.observations,
+      survey: clearSurvey ? null : survey ?? this.survey,
     );
   }
 }

@@ -44,6 +44,9 @@ GoRouter buildRouter(SessionFacade session) => GoRouter(
           : '/welcome';
     }
     if (state is Authenticated) {
+      if (path == '/developer/ble' && !kDebugMode && !session.isClinicAdmin) {
+        return '/home';
+      }
       if (!state.profileConfigured) {
         return path == '/profile' ? null : '/profile';
       }
@@ -54,25 +57,18 @@ GoRouter buildRouter(SessionFacade session) => GoRouter(
     return null;
   },
   routes: [
-    if (kDebugMode)
-      GoRoute(
-        path: '/developer/ar',
-        builder: (_, _) => const ArDiagnosticsScreen(),
-      ),
     GoRoute(
       path: '/planning/maps',
       builder: (_, _) => const PublishedModelsScreen(),
     ),
-    if (kDebugMode &&
-        !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.android)
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
       GoRoute(
         path: '/developer/ble',
         builder: (context, state) => BlocProvider<BleDiagnosticsBloc>(
           create: (_) =>
               serviceLocator<BleDiagnosticsBloc>()
                 ..add(const BleDiagnosticsStarted()),
-          child: const BleDiagnosticsScreen(),
+          child: BleDiagnosticsScreen(canSaveSurvey: session.isClinicAdmin),
         ),
       ),
     GoRoute(
@@ -101,7 +97,8 @@ GoRouter buildRouter(SessionFacade session) => GoRouter(
           routes: [
             GoRoute(
               path: '/home',
-              builder: (context, state) => const HomeScreen(),
+              builder: (context, state) =>
+                  HomeScreen(showSurveyTools: session.isClinicAdmin),
             ),
           ],
         ),

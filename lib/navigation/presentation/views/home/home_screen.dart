@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 import 'package:rumbo_mobile_application/shared/presentation/widgets/foundation_page.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({this.showSurveyTools = false, super.key});
+
+  final bool showSurveyTools;
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +38,7 @@ class HomeScreen extends StatelessWidget {
             ],
           ),
         ),
-        if (kDebugMode &&
+        if ((kDebugMode || showSurveyTools) &&
             !kIsWeb &&
             defaultTargetPlatform == TargetPlatform.android)
           ExpansionTile(
@@ -46,11 +48,6 @@ class HomeScreen extends StatelessWidget {
                 onTap: () => context.push('/developer/ble'),
                 leading: const Icon(Icons.bluetooth_searching),
                 title: const Text('Diagnóstico BLE'),
-              ),
-              ListTile(
-                onTap: () => context.push('/developer/ar'),
-                leading: const Icon(Icons.view_in_ar),
-                title: const Text('Diagnóstico AR'),
               ),
             ],
           ),

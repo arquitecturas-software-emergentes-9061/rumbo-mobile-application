@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rumbo_mobile_application/navigation/application/ble_diagnostics_facade_service.dart';
 import 'package:rumbo_mobile_application/navigation/domain/entities/ble_observation.dart';
+import 'package:rumbo_mobile_application/navigation/domain/entities/beacon_identifier.dart';
 import 'package:rumbo_mobile_application/navigation/domain/entities/ble_scan_event.dart';
 import 'package:rumbo_mobile_application/navigation/domain/entities/ble_scan_snapshot.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/models/android_ble_session_configuration.dart';
@@ -158,6 +159,57 @@ void main() {
 
     expect(repository.captureCalls, 1);
   });
+
+  test(
+    'freezes only stable registered readings when a node capture stops',
+    () async {
+      const uuid = '11111111-1111-1111-1111-111111111111';
+      final inventory = {
+        for (final minor in [1, 2])
+          BeaconIdentifier(uuid: uuid, major: 1, minor: minor),
+      };
+      final active = bloc.stream.firstWhere(
+        (state) => state.status == 'scanning',
+      );
+      bloc.add(
+        BleCaptureRequested(
+          AndroidBleSessionConfiguration(
+            referenceLocation: 'nodo',
+            condition: 'quieto',
+            deviceAddresses: const ['AA:BB:CC:DD:EE:FF'],
+            serviceUuids: const [],
+          ),
+          surveyInventory: inventory,
+        ),
+      );
+      await active;
+      final observed = bloc.stream.firstWhere(
+        (state) => state.observations.length == 3,
+      );
+      final now = DateTime.now();
+      for (var sample = 0; sample < 4; sample++) {
+        for (final minor in [1, 2, 3]) {
+          repository.controller.add(
+            BleObservationReceived(
+              BleObservation(
+                deviceId: 'beacon-$minor',
+                rssi: -60,
+                observedAt: now.add(Duration(milliseconds: sample)),
+                manufacturerData:
+                    '004C:0215111111111111111111111111111111110001000${minor}C5',
+              ),
+            ),
+          );
+        }
+      }
+      await observed;
+      final done = bloc.stream.firstWhere((state) => state.survey != null);
+      bloc.add(const BleScanStopRequested());
+      final capture = (await done).survey!;
+      expect(capture.signals.map((signal) => signal.id).toSet(), inventory);
+      expect(capture.signals.every((signal) => signal.count == 4), isTrue);
+    },
+  );
 
   test(
     'forwards observations and saved count without distance conversion',
