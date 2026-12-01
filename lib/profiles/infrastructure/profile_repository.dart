@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -12,6 +13,10 @@ class ProfileRepository {
 
   final http.Client client;
   final ApiConfiguration configuration;
+  final _savedPreferences = StreamController<RoutePreferences>.broadcast();
+
+  /// Preferences as the API stored them, each time the visitor saves them.
+  Stream<RoutePreferences> get savedPreferences => _savedPreferences.stream;
 
   Future<Profile> uploadImage(PickedPhoto photo) async {
     final error = photo.validationError;
@@ -116,9 +121,11 @@ class ProfileRepository {
     if (response.statusCode != 200) {
       throw StateError('No se pudieron actualizar las preferencias');
     }
-    return RoutePreferences.fromJson(
+    final stored = RoutePreferences.fromJson(
       jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>,
     );
+    if (value != null) _savedPreferences.add(stored);
+    return stored;
   }
 
   Profile _parse(http.Response response) {

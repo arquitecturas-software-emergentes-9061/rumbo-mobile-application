@@ -1,6 +1,9 @@
 import 'package:get_it/get_it.dart';
 import 'navigation/application/indoor_navigation_cubit.dart';
+import 'navigation/application/voice_guidance_service.dart';
 import 'navigation/domain/repositories/indoor_navigation_repository.dart';
+import 'navigation/domain/repositories/speech_engine.dart';
+import 'navigation/infrastructure/data_sources/android_speech_engine.dart';
 import 'navigation/infrastructure/repositories/indoor_navigation_http_repository.dart';
 import 'navigation/infrastructure/data_sources/android_navigation_scan_service.dart';
 import 'package:http/http.dart' as http;
@@ -139,9 +142,24 @@ Future<void> setupDependencies() async {
         ),
       );
       serviceLocator<NavigationSessionRecorder>().attach(navigation);
+      serviceLocator<VoiceGuidanceService>().attach(navigation);
       return navigation;
     },
   );
+  serviceLocator.registerLazySingleton<SpeechEngine>(AndroidSpeechEngine.new);
+  serviceLocator.registerLazySingleton<ScreenReader>(AndroidScreenReader.new);
+  serviceLocator.registerLazySingleton<VoiceGuidanceService>(() {
+    final profiles = serviceLocator<ProfileRepository>();
+    return VoiceGuidanceService(
+      serviceLocator<SpeechEngine>(),
+      serviceLocator<ScreenReader>(),
+      loadPreference: () async => (await profiles.preferences()).voiceGuidance,
+      preferenceChanges: profiles.savedPreferences.map(
+        (preferences) => preferences.voiceGuidance,
+      ),
+      siteMaps: serviceLocator<SiteMapRepository>(),
+    );
+  });
   serviceLocator.registerLazySingleton<FeedbackRepository>(
     () => FeedbackHttpRepository(
       serviceLocator<AuthorizedClient>(),
