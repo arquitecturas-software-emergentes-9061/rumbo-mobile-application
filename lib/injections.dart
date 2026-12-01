@@ -32,6 +32,8 @@ import 'iam/presentation/session_cubit.dart';
 import 'planning/domain/published_model_repository.dart';
 import 'navigation/domain/repositories/site_map_repository.dart';
 import 'navigation/infrastructure/repositories/published_site_map_repository.dart';
+import 'navigation/domain/repositories/signal_survey_repository.dart';
+import 'navigation/infrastructure/repositories/signal_survey_http_repository.dart';
 import 'planning/infrastructure/published_plan_preview.dart';
 import 'planning/infrastructure/published_model_repository_impl.dart';
 import 'planning/application/published_model_sync_service.dart';
@@ -109,6 +111,12 @@ Future<void> setupDependencies() async {
   );
   serviceLocator.registerLazySingleton<IndoorNavigationRepository>(
     () => IndoorNavigationHttpRepository(
+      serviceLocator<AuthorizedClient>(),
+      serviceLocator<ApiConfiguration>(),
+    ),
+  );
+  serviceLocator.registerLazySingleton<SignalSurveyRepository>(
+    () => SignalSurveyHttpRepository(
       serviceLocator<AuthorizedClient>(),
       serviceLocator<ApiConfiguration>(),
     ),

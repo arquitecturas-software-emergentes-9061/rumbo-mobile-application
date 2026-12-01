@@ -11,6 +11,7 @@ val localProperties = Properties().apply {
 }
 val rumboLocalInstall = providers.gradleProperty("rumboLocalInstall")
     .orNull ?: localProperties.getProperty("rumboLocalInstall", "false")
+val hasUnityLibrary = project.findProject(":unityLibrary") != null
 
 android {
     namespace = "com.uitopic.rumbo"
@@ -24,11 +25,12 @@ android {
 
     defaultConfig {
         applicationId = "com.uitopic.rumbo"
-        minSdk = if (project.findProject(":unityLibrary") != null) maxOf(flutter.minSdkVersion, 25) else flutter.minSdkVersion
+        minSdk = if (hasUnityLibrary) maxOf(flutter.minSdkVersion, 25) else flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         manifestPlaceholders["rumboAppLabel"] = "Rumbo"
+        manifestPlaceholders["rumboUnityEnabled"] = hasUnityLibrary.toString()
     }
 
     buildTypes {
@@ -56,7 +58,7 @@ kotlin {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
-    if (project.findProject(":unityLibrary") != null) {
+    if (hasUnityLibrary) {
         implementation(project(":unityLibrary"))
     }
 }

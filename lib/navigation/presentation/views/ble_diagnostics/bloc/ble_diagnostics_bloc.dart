@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:rumbo_mobile_application/navigation/application/ble_diagnostics_facade_service.dart';
 import 'package:rumbo_mobile_application/navigation/domain/entities/ble_observation.dart';
+import 'package:rumbo_mobile_application/navigation/domain/entities/beacon_identifier.dart';
 import 'package:rumbo_mobile_application/navigation/domain/entities/ble_scan_event.dart';
 import 'package:rumbo_mobile_application/navigation/domain/services/rssi_window_service.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/models/android_ble_session_configuration.dart';
@@ -33,6 +34,9 @@ class BleDiagnosticsBloc
   late final StreamSubscription<BleScanEvent> _subscription;
   final Map<String, BleObservation> _latest = {};
   bool _starting = false;
+  final _surveyFilter = RssiWindowService();
+  Set<BeaconIdentifier>? _surveyInventory;
+  DateTime? _surveyStartedAt;
 
   Future<bool> startReferenceAdvertiser(String beaconUuid) =>
       bleDiagnosticsFacadeService.startReferenceAdvertiser(beaconUuid);
@@ -108,11 +112,15 @@ class BleDiagnosticsBloc
   ) async {
     if (_starting || state.busy || state.isActive) return;
     _starting = true;
+    _surveyFilter.clear();
+    _surveyInventory = event.surveyInventory;
+    _surveyStartedAt = DateTime.now().toUtc();
     emit(
       state.copyWith(
         busy: true,
         status: 'starting',
         message: 'Solicitando acceso BLE...',
+        clearSurvey: true,
       ),
     );
     try {
@@ -121,6 +129,7 @@ class BleDiagnosticsBloc
       );
       if (emit.isDone) return;
       if (!granted) {
+        _surveyInventory = null;
         emit(
           state.copyWith(
             busy: false,
@@ -138,6 +147,7 @@ class BleDiagnosticsBloc
         ),
       );
     } catch (error) {
+      _surveyInventory = null;
       if (!emit.isDone) _showError(error, emit);
     } finally {
       _starting = false;
@@ -154,6 +164,17 @@ class BleDiagnosticsBloc
       await bleDiagnosticsFacadeService.stop();
       final snapshot = await bleDiagnosticsFacadeService.snapshot();
       if (emit.isDone) return;
+      final capturedAt = _surveyStartedAt;
+      final survey = _surveyInventory == null || capturedAt == null
+          ? null
+          : (
+              capturedAt: capturedAt,
+              signals: _surveyFilter
+                  .snapshot(DateTime.now())
+                  .where((signal) => signal.filteredDeviation <= 6)
+                  .toList(growable: false),
+            );
+      _surveyInventory = null;
       emit(
         state.copyWith(
           status: snapshot.status,
@@ -161,6 +182,7 @@ class BleDiagnosticsBloc
           savedCount: snapshot.savedCount,
           filePath: snapshot.filePath,
           busy: false,
+          survey: survey,
         ),
       );
     } catch (error) {
@@ -206,6 +228,12 @@ class BleDiagnosticsBloc
   ) {
     switch (event.event) {
       case BleObservationReceived(:final observation):
+        final surveyInventory = _surveyInventory;
+        if (surveyInventory != null &&
+            _surveyStartedAt != null &&
+            !observation.observedAt.isBefore(_surveyStartedAt!)) {
+          _surveyFilter.add(observation, DateTime.now(), surveyInventory);
+        }
         _latest[observation.deviceId] = observation;
         if (_latest.length > 100) {
           final otherDevices = _latest.values.where(

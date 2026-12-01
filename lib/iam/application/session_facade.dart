@@ -37,6 +37,7 @@ class SessionFacade extends ChangeNotifier {
   String email = '';
   Future<bool>? _refreshing;
   String? get currentAccessToken => _session?.accessToken;
+  bool get isClinicAdmin => _session?.role == 'CLINIC_ADMIN';
   void _set(SessionState value) {
     state = value;
     notifyListeners();
