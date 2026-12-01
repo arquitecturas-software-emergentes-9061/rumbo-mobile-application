@@ -19,18 +19,22 @@ class RouteScreen extends StatelessWidget {
     data: RumboTheme.light,
     child: ColoredBox(
       color: RumboColors.background,
-      child: IndoorNavigationView(
-        navigation: serviceLocator<IndoorNavigationCubit>(),
-        destination: destination,
-        siteMaps: serviceLocator<SiteMapRepository>(),
-        voice: serviceLocator<VoiceGuidanceService>(),
-        feedback: (state) => RouteFeedbackPanel(
-          navigation: state,
-          recorder: serviceLocator<NavigationSessionRecorder>(),
-          outbox: serviceLocator<FeedbackOutbox>(),
-          onRate: (session) => context.push('/feedback/rating', extra: session),
-          onReport: (incident) =>
-              context.push('/feedback/incident', extra: incident),
+      child: SafeArea(
+        bottom: false,
+        child: IndoorNavigationView(
+          navigation: serviceLocator<IndoorNavigationCubit>(),
+          destination: destination,
+          siteMaps: serviceLocator<SiteMapRepository>(),
+          voice: serviceLocator<VoiceGuidanceService>(),
+          feedback: (state) => RouteFeedbackPanel(
+            navigation: state,
+            recorder: serviceLocator<NavigationSessionRecorder>(),
+            outbox: serviceLocator<FeedbackOutbox>(),
+            onRate: (session) =>
+                context.push('/feedback/rating', extra: session),
+            onReport: (incident) =>
+                context.push('/feedback/incident', extra: incident),
+          ),
         ),
       ),
     ),

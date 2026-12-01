@@ -64,9 +64,17 @@ void main() {
     expect(recorder.state.finished!.id, 's1');
 
     final router = buildRouter(session);
+    const statusBar = 75.0;
+    tester.view.padding = const FakeViewPadding(top: statusBar);
+    addTearDown(tester.view.resetPadding);
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     router.go('/route');
     await tester.pumpAndSettle();
+    expect(find.text('Tu recorrido'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Tu recorrido')).dy,
+      greaterThan(statusBar / tester.view.devicePixelRatio),
+    );
     expect(find.byType(RouteFeedbackPanel), findsOneWidget);
 
     await tester.ensureVisible(find.text('Calificar recorrido'));

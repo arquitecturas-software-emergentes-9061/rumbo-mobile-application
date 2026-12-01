@@ -21,11 +21,12 @@ class IndoorNavigationState {
     this.progress,
     this.mode = GuidanceMode.map,
     this.message = 'Busca tu ubicación para comenzar.',
+    this.fallbackReason = '',
     this.recalculating = false,
     this.routeInvalid = false,
     this.spatialReferenceReady = false,
   });
-  final String sessionId, message;
+  final String sessionId, message, fallbackReason;
   final NavigationTarget? target;
   final LocationQuality quality;
   final IndoorPosition? position;
@@ -57,6 +58,7 @@ class IndoorNavigationState {
     RouteProgress? progress,
     GuidanceMode? mode,
     String? message,
+    String? fallbackReason,
     bool? recalculating,
     bool? routeInvalid,
     bool? spatialReferenceReady,
@@ -69,6 +71,7 @@ class IndoorNavigationState {
     progress: progress ?? this.progress,
     mode: mode ?? this.mode,
     message: message ?? this.message,
+    fallbackReason: fallbackReason ?? this.fallbackReason,
     recalculating: recalculating ?? this.recalculating,
     routeInvalid: routeInvalid ?? this.routeInvalid,
     spatialReferenceReady: spatialReferenceReady ?? this.spatialReferenceReady,
@@ -238,7 +241,9 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
           quality: state.position == null
               ? LocationQuality.searching
               : LocationQuality.signalLost,
-          mode: GuidanceMode.map,
+          mode: state.mode == GuidanceMode.fallback
+              ? GuidanceMode.fallback
+              : GuidanceMode.map,
           spatialReferenceReady: false,
           message: 'Señal insuficiente. Acércate a una referencia reconocida.',
         ),
@@ -281,7 +286,6 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
       }
       if (position == null) {
         deviation.reset();
-        _doorArrival.reset();
         if (state.mode == GuidanceMode.ar &&
             (state.spatialReferenceReady ||
                 (state.position != null &&
@@ -289,6 +293,7 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
                         fixLifetime))) {
           return;
         }
+        _doorArrival.reset();
         emit(
           state.copy(
             quality: LocationQuality.lowConfidence,
@@ -414,16 +419,23 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
       await recalculate();
       return;
     }
+    // AR progress is based on tracked waypoints. A snapped BLE observation
+    // can identify a reference even before the visitor has reached it.
     final progress = _tracker.match(route, position, previous: state.progress);
     if (route.legKinds.isNotEmpty && route.legKinds.last == 'DOORWAY') {
       _doorArrival.watch(route);
-      if (_doorArrival.onBle(position).arrived) {
+      if (state.mode != GuidanceMode.ar &&
+          (state.progress?.nodeIndex ?? 0) == route.nodes.length - 2 &&
+          _doorArrival.onBle(position, now: clock()).arrived) {
         _arrive(route.nodes.length - 1);
         return;
       }
-      if (progress?.fraction == 1) return;
     }
-    if (progress != null &&
+    if (state.mode != GuidanceMode.ar &&
+        progress != null &&
+        !(progress.fraction == 1 &&
+            route.legKinds.isNotEmpty &&
+            route.legKinds.last == 'DOORWAY') &&
         progress.nodeIndex >= (state.progress?.nodeIndex ?? 0)) {
       emit(
         state.copy(
@@ -462,14 +474,23 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
 
   void arOpened() {
     if (!canOpenAr) return;
-    emit(state.copy(mode: GuidanceMode.ar, spatialReferenceReady: false));
+    emit(
+      state.copy(
+        mode: GuidanceMode.ar,
+        spatialReferenceReady: false,
+        fallbackReason: '',
+      ),
+    );
   }
 
   bool get canOpenAr =>
       state.canGuide &&
       state.progress?.fraction != 1 &&
       (state.position?.userConfirmed != true || _hasPendingManualOrigin) &&
-      (state.position?.metersPerUnit ?? 0) > 0;
+      (state.position?.metersPerUnit ?? 0) > 0 &&
+      state.position!.metersPerUnit!.isFinite &&
+      (state.position!.userConfirmed ||
+          clock().difference(state.position!.observedAt) <= fixLifetime);
 
   void arCalibrated() {
     if (state.mode == GuidanceMode.ar) {
@@ -494,11 +515,12 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
             : GuidanceMode.map,
         spatialReferenceReady: false,
         message: state.arrived ? 'Llegaste a ${state.target!.name}.' : message,
+        fallbackReason: fallback && !state.arrived ? message : '',
       ),
     );
   }
 
-  void acceptArProgress(String nodeId, {required bool arrived}) {
+  bool acceptArProgress(String nodeId, {required bool arrived}) {
     final route = state.route;
     final position = state.position;
     if (state.arrived ||
@@ -506,7 +528,7 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
         !state.spatialReferenceReady ||
         route == null ||
         position == null) {
-      return;
+      return false;
     }
     final index = route.nodes.indexWhere(
       (node) =>
@@ -514,9 +536,10 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
           node.floorId == position.floorId &&
           node.planVersionId == position.planVersionId,
     );
-    if (index < 0) return;
+    if (index < 0) return false;
     final reached = arrived ? index : index - 1;
-    if (reached < (state.progress?.nodeIndex ?? 0)) return;
+    final previous = state.progress?.nodeIndex ?? 0;
+    if (reached != previous + 1) return false;
     final count = route.nodes.length;
     if (arrived && index == count - 1) {
       _arrive(index);
@@ -532,6 +555,7 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
         ),
       );
     }
+    return true;
   }
 
   void confirmArrival() {

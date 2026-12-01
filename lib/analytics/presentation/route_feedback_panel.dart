@@ -90,6 +90,7 @@ class _RouteFeedbackPanelState extends State<RouteFeedbackPanel> {
               _FinishedTrip(
                 session: finished,
                 rated: widget.outbox.rated(finished.id),
+                ratingStatus: widget.outbox.ratingStatus(finished.id),
                 onRate: () => widget.onRate(finished),
                 onReport: () => _report(recorded, finished.siteId, finished),
                 onSkip: widget.recorder.dismiss,
@@ -114,6 +115,7 @@ class _FinishedTrip extends StatelessWidget {
   const _FinishedTrip({
     required this.session,
     required this.rated,
+    required this.ratingStatus,
     required this.onRate,
     required this.onReport,
     required this.onSkip,
@@ -121,6 +123,7 @@ class _FinishedTrip extends StatelessWidget {
 
   final NavigationSession session;
   final bool rated;
+  final FeedbackStatus? ratingStatus;
   final VoidCallback onRate, onReport, onSkip;
 
   @override
@@ -133,11 +136,18 @@ class _FinishedTrip extends StatelessWidget {
           Text(
             rated
                 ? 'Gracias por calificar tu recorrido.'
-                : '¿Cómo fue tu recorrido a ${session.destinationName}?',
+                : switch (ratingStatus) {
+                    FeedbackStatus.pending =>
+                      'Calificación pendiente de envío.',
+                    FeedbackStatus.rejected || FeedbackStatus.invalidLocation =>
+                      'La calificación no se pudo enviar.',
+                    null =>
+                      '¿Cómo fue tu recorrido a ${session.destinationName}?',
+                  },
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
-          if (!rated)
+          if (!rated && ratingStatus == null)
             FilledButton.icon(
               icon: const Icon(Icons.star_outline),
               label: const Text('Calificar recorrido'),
@@ -150,7 +160,7 @@ class _FinishedTrip extends StatelessWidget {
           ),
           TextButton(
             onPressed: onSkip,
-            child: Text(rated ? 'Cerrar' : 'Omitir'),
+            child: Text(rated || ratingStatus != null ? 'Cerrar' : 'Omitir'),
           ),
         ],
       ),
