@@ -354,6 +354,31 @@ void main() {
       expect(find.textContaining('Gracias por calificar'), findsOneWidget);
     });
 
+    testWidgets('a pending rating is acknowledged only after delivery', (
+      tester,
+    ) async {
+      device.api.offline();
+      await device.outbox.submit(rating());
+      await open(tester, recorded: RecordedSessions(finished: trip()));
+      expect(find.text('Calificación pendiente de envío.'), findsOneWidget);
+      expect(find.textContaining('Gracias por calificar'), findsNothing);
+      device.api.online();
+      await tap(tester, find.text('Reintentar'));
+      expect(find.textContaining('Gracias por calificar'), findsOneWidget);
+    });
+
+    testWidgets('a rejected rating can be discarded and entered again', (
+      tester,
+    ) async {
+      device.api.fail('navigation-ratings', 400);
+      await device.outbox.submit(rating());
+      await open(tester, recorded: RecordedSessions(finished: trip()));
+      expect(find.text('La calificación no se pudo enviar.'), findsOneWidget);
+      expect(find.textContaining('Gracias por calificar'), findsNothing);
+      await tap(tester, find.text('Descartar'));
+      expect(find.text('Calificar recorrido'), findsOneWidget);
+    });
+
     testWidgets('pending feedback is retried', (tester) async {
       device.api.offline();
       await device.outbox.submit(incident());
