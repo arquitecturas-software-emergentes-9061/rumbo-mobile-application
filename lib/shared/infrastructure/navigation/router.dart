@@ -1,5 +1,10 @@
 import 'package:rumbo_mobile_application/communications/presentation/notifications_screen.dart';
 import 'package:flutter/foundation.dart';
+import '../../../analytics/application/feedback_form_cubit.dart';
+import '../../../analytics/application/feedback_outbox.dart';
+import '../../../analytics/domain/navigation_session.dart';
+import '../../../analytics/presentation/incident_report_screen.dart';
+import '../../../analytics/presentation/route_rating_screen.dart';
 import 'dart:async';
 import '../../../navigation/application/indoor_navigation_cubit.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -60,6 +65,22 @@ GoRouter buildRouter(SessionFacade session) => GoRouter(
     GoRoute(
       path: '/planning/maps',
       builder: (_, _) => const PublishedModelsScreen(),
+    ),
+    GoRoute(
+      path: '/feedback/rating',
+      redirect: (_, state) => state.extra is NavigationSession ? null : '/route',
+      builder: (_, state) => RouteRatingScreen(
+        outbox: serviceLocator<FeedbackOutbox>(),
+        session: state.extra! as NavigationSession,
+      ),
+    ),
+    GoRoute(
+      path: '/feedback/incident',
+      redirect: (_, state) => state.extra is IncidentContext ? null : '/route',
+      builder: (_, state) => IncidentReportScreen(
+        outbox: serviceLocator<FeedbackOutbox>(),
+        incident: state.extra! as IncidentContext,
+      ),
     ),
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
       GoRoute(
