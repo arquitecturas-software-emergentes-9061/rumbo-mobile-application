@@ -10,6 +10,8 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private lateinit var referenceAdvertiser: BleReferenceAdvertiser
+    private var tts: RumboTts? = null
+    private var screenReader: RumboScreenReader? = null
     private var pendingCsvExport: MethodChannel.Result? = null
     private var pendingCsvFile: File? = null
 
@@ -17,6 +19,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         RumboArBridge.registerHost(this)
         referenceAdvertiser = BleReferenceAdvertiser(applicationContext)
+        tts = RumboTts(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        screenReader = RumboScreenReader(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AR_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
@@ -188,6 +192,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         if (::referenceAdvertiser.isInitialized) referenceAdvertiser.stop()
+        tts?.shutdown()
+        tts = null
+        screenReader?.dispose()
+        screenReader = null
         super.onDestroy()
     }
 
