@@ -62,3 +62,10 @@ flutter build apk --release
 
 El archivo queda en `build/app/outputs/flutter-apk/app-release.apk` y apunta al API de producción. Súbelo como `rumbo-ar.apk` a la release de GitHub de la versión; la landing enlaza a `releases/latest/download/rumbo-ar.apk`.
 
+# Distribución Android con Unity
+
+El workflow **Rumbo Android with Unity** compila desde `main` usando el último commit de `main` de Unity. La APK apunta a Render e incluye en las notas los commits de ambos repositorios.
+
+- Registra un runner dedicado Windows x64 con la etiqueta `rumbo-unity`. La cuenta que lo ejecuta debe tener Unity Hub con la versión de `ProjectSettings/ProjectVersion.txt`, Android Build Support, licencia activa, Flutter, PowerShell 7, el SDK de Android y Firebase CLI. Conserva la misma clave de firma de depuración en `%USERPROFILE%\.android\debug.keystore` para las entregas a evaluadores.
+- Configura la variable `RUMBO_FIREBASE_APP_ID` con el identificador de la app Android de Firebase y `RUMBO_FIREBASE_TESTER_GROUP` con `rumbo-evaluadores`. Guarda en el secreto `RUMBO_FIREBASE_CREDENTIALS_JSON` la credencial de una cuenta de servicio del proyecto con el rol Firebase App Distribution Admin. Si el repositorio Unity requiere autenticación, configura `RUMBO_UNITY_READ_TOKEN` con acceso de lectura a su contenido.
+- Ejecuta el workflow en `main` con **distribute** desactivado para generar el primer artefacto. Después actívalo en una ejecución manual para invitar a los evaluadores. Cuando se haya comprobado la instalación y la guía AR, configura `RUMBO_AUTO_DISTRIBUTE=true` para distribuir con cada actualización de `main`.
