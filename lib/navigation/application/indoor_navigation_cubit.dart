@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../shared/domain/uuid.dart';
 import '../domain/entities/beacon_identifier.dart';
 import '../domain/entities/ble_scan_event.dart';
 import '../domain/entities/indoor_navigation.dart';
@@ -119,7 +120,7 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
     final generation = ++_generation;
     emit(
       IndoorNavigationState(
-        sessionId: '${clock().microsecondsSinceEpoch}',
+        sessionId: newUuid(),
         target: target,
         message: 'Buscando balizas de la sede…',
       ),
