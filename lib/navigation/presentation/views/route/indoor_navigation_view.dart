@@ -18,6 +18,7 @@ class IndoorNavigationView extends StatefulWidget {
     required this.navigation,
     this.destination,
     this.siteMaps,
+    this.feedback,
     super.key,
   });
   final IndoorNavigationCubit navigation;
@@ -25,6 +26,9 @@ class IndoorNavigationView extends StatefulWidget {
 
   /// Approved geometry for the 2D map; without it the route is not drawn.
   final SiteMapRepository? siteMaps;
+
+  /// Feedback of the trip, below the navigation.
+  final Widget Function(IndoorNavigationState state)? feedback;
   @override
   State<IndoorNavigationView> createState() => _IndoorNavigationViewState();
 }
@@ -213,6 +217,7 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
               onPressed: () => widget.navigation.stop(),
               child: const Text('Finalizar recorrido'),
             ),
+            ?widget.feedback?.call(state),
           ],
         );
       }
@@ -373,6 +378,7 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
               child: const Text('Finalizar recorrido'),
             ),
           ],
+          ?widget.feedback?.call(state),
         ],
       );
     },

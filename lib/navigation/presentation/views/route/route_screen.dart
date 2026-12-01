@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:rumbo_mobile_application/analytics/application/feedback_outbox.dart';
+import 'package:rumbo_mobile_application/analytics/application/navigation_session_recorder.dart';
+import 'package:rumbo_mobile_application/analytics/presentation/route_feedback_panel.dart';
 import 'package:rumbo_mobile_application/injections.dart';
 import 'package:rumbo_mobile_application/navigation/application/indoor_navigation_cubit.dart';
 import 'indoor_navigation_view.dart';
@@ -18,6 +22,14 @@ class RouteScreen extends StatelessWidget {
         navigation: serviceLocator<IndoorNavigationCubit>(),
         destination: destination,
         siteMaps: serviceLocator<SiteMapRepository>(),
+        feedback: (state) => RouteFeedbackPanel(
+          navigation: state,
+          recorder: serviceLocator<NavigationSessionRecorder>(),
+          outbox: serviceLocator<FeedbackOutbox>(),
+          onRate: (session) => context.push('/feedback/rating', extra: session),
+          onReport: (incident) =>
+              context.push('/feedback/incident', extra: incident),
+        ),
       ),
     ),
   );
