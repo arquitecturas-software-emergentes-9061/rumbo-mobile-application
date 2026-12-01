@@ -12,7 +12,12 @@ class NavigationArCoordinator {
   static const _alignInstruction =
       'Apunta hacia el primer tramo de la ruta y toca Alinear guía.';
 
-  NavigationArCoordinator(this.navigation, this.bridge, {this.onTurn}) {
+  NavigationArCoordinator(
+    this.navigation,
+    this.bridge, {
+    this.onTurn,
+    this.onTrackingPaused,
+  }) {
     _events = bridge.events.listen(
       (event) => unawaited(_onEvent(event)),
       onError: (Object _) {
@@ -29,6 +34,7 @@ class NavigationArCoordinator {
 
   /// Receives the turn the AR guide shows, for the voice.
   final void Function(RouteTurn turn)? onTurn;
+  final void Function()? onTrackingPaused;
   late final StreamSubscription<Map<Object?, Object?>> _events;
   late final StreamSubscription<IndoorNavigationState> _states;
   Timer? _deadline;
@@ -177,6 +183,7 @@ class NavigationArCoordinator {
         case 'lost':
         case 'limited':
           _normal = false;
+          onTrackingPaused?.call();
           _canAlignHeading = false;
           if (_everTracked) {
             _scheduleFallback(
@@ -217,6 +224,7 @@ class NavigationArCoordinator {
           await _setStatus('Guía AR activa');
         case 'calibration_required':
           _canAlignHeading = false;
+          onTrackingPaused?.call();
           navigation.arCalibrationLost();
           _sentFix = null;
           _sentFixNode = null;
