@@ -9,15 +9,19 @@ import '../../../infrastructure/data_sources/ar_platform_bridge.dart';
 import '../../../infrastructure/data_sources/navigation_ar_coordinator.dart';
 import '../../../domain/entities/indoor_site_map.dart';
 import '../../../domain/repositories/site_map_repository.dart';
+import '../../../application/voice_guidance_service.dart';
 import '../../widgets/indoor_map_view.dart';
 import '../../widgets/arrival_confirmation_sheet.dart';
 import '../../widgets/map_origin_picker.dart';
+import '../../widgets/voice_guidance_panel.dart';
 
 class IndoorNavigationView extends StatefulWidget {
   const IndoorNavigationView({
     required this.navigation,
     this.destination,
     this.siteMaps,
+    this.feedback,
+    this.voice,
     super.key,
   });
   final IndoorNavigationCubit navigation;
@@ -25,6 +29,12 @@ class IndoorNavigationView extends StatefulWidget {
 
   /// Approved geometry for the 2D map; without it the route is not drawn.
   final SiteMapRepository? siteMaps;
+
+  /// Feedback of the trip, below the navigation.
+  final Widget Function(IndoorNavigationState state)? feedback;
+
+  /// Spoken guidance of the trip.
+  final VoiceGuidanceService? voice;
   @override
   State<IndoorNavigationView> createState() => _IndoorNavigationViewState();
 }
@@ -147,7 +157,11 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
   @override
   void initState() {
     super.initState();
-    _coordinator = NavigationArCoordinator(widget.navigation, _ar);
+    _coordinator = NavigationArCoordinator(
+      widget.navigation,
+      _ar,
+      onTurn: widget.voice?.onArTurn,
+    );
     _startAfterDestinationSelection();
   }
 
@@ -213,6 +227,7 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
               onPressed: () => widget.navigation.stop(),
               child: const Text('Finalizar recorrido'),
             ),
+            ?widget.feedback?.call(state),
           ],
         );
       }
@@ -283,6 +298,11 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
                   ? _startDestination
                   : () => context.go('/search'),
             ),
+          ],
+          if (widget.voice case final voice?
+              when state.sessionId.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            VoiceGuidancePanel(voice: voice),
           ],
           if (state.routeInvalid && !state.recalculating)
             const Card(
@@ -377,6 +397,7 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
               child: const Text('Finalizar recorrido'),
             ),
           ],
+          ?widget.feedback?.call(state),
         ],
       );
     },

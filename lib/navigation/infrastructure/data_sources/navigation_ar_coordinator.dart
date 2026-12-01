@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../../application/indoor_navigation_cubit.dart';
 import '../../domain/entities/indoor_navigation.dart';
+import '../../domain/services/voice_instruction_service.dart';
 import 'ar_platform_bridge.dart';
 
 /// Synchronizes one Android AR presentation with the persistent Flutter session.
@@ -11,7 +12,7 @@ class NavigationArCoordinator {
   static const _alignInstruction =
       'Apunta hacia el primer tramo de la ruta y toca Alinear guía.';
 
-  NavigationArCoordinator(this.navigation, this.bridge) {
+  NavigationArCoordinator(this.navigation, this.bridge, {this.onTurn}) {
     _events = bridge.events.listen(
       (event) => unawaited(_onEvent(event)),
       onError: (Object _) {
@@ -25,6 +26,9 @@ class NavigationArCoordinator {
 
   final IndoorNavigationCubit navigation;
   final ArPlatformBridge bridge;
+
+  /// Receives the turn the AR guide shows, for the voice.
+  final void Function(RouteTurn turn)? onTurn;
   late final StreamSubscription<Map<Object?, Object?>> _events;
   late final StreamSubscription<IndoorNavigationState> _states;
   Timer? _deadline;
@@ -244,11 +248,14 @@ class NavigationArCoordinator {
           }
         case 'guidance':
           if (!_normal || !navigation.state.spatialReferenceReady) return;
-          final text = switch (parts['turn']) {
-            'left' => 'Gira a la izquierda',
-            'right' => 'Gira a la derecha',
-            'around' => 'Da media vuelta',
-            _ => 'Avanza recto',
+          final turn =
+              RouteTurn.values.asNameMap()[parts['turn']] ?? RouteTurn.straight;
+          onTurn?.call(turn);
+          final text = switch (turn) {
+            RouteTurn.left => 'Gira a la izquierda',
+            RouteTurn.right => 'Gira a la derecha',
+            RouteTurn.around => 'Da media vuelta',
+            RouteTurn.straight => 'Avanza recto',
           };
           final meters = int.tryParse(parts['meters'] ?? '');
           final instruction = meters == null ? text : '$text · $meters m';

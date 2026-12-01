@@ -1,6 +1,9 @@
 import 'package:get_it/get_it.dart';
 import 'navigation/application/indoor_navigation_cubit.dart';
+import 'navigation/application/voice_guidance_service.dart';
 import 'navigation/domain/repositories/indoor_navigation_repository.dart';
+import 'navigation/domain/repositories/speech_engine.dart';
+import 'navigation/infrastructure/data_sources/android_speech_engine.dart';
 import 'navigation/infrastructure/repositories/indoor_navigation_http_repository.dart';
 import 'navigation/infrastructure/data_sources/android_navigation_scan_service.dart';
 import 'package:http/http.dart' as http;
@@ -19,10 +22,18 @@ import 'package:rumbo_mobile_application/navigation/infrastructure/data_sources/
 import 'package:rumbo_mobile_application/navigation/infrastructure/data_sources/destination_remote_data_source.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/data_sources/destination_sample_data_source.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/repositories/destination_repository_impl.dart';
+import 'analytics/application/feedback_outbox.dart';
+import 'analytics/application/navigation_session_recorder.dart';
+import 'analytics/domain/feedback_repository.dart';
+import 'analytics/infrastructure/feedback_http_repository.dart';
+import 'analytics/infrastructure/secure_feedback_store.dart';
 import 'communications/application/notification_center_cubit.dart';
 import 'communications/domain/notification_repository.dart';
 import 'communications/infrastructure/notification_http_repository.dart';
 import 'iam/application/session_facade.dart';
+import 'iam/application/password_recovery_service.dart';
+import 'iam/domain/password_recovery_repository.dart';
+import 'iam/infrastructure/password_recovery_repository_impl.dart';
 import 'iam/application/authorized_client.dart';
 import 'iam/domain/session_repository.dart';
 import 'iam/infrastructure/auth_api.dart';
@@ -97,11 +108,20 @@ Future<void> setupDependencies() async {
   serviceLocator.registerLazySingleton<SessionRepository>(
     () => SessionRepositoryImpl(serviceLocator(), serviceLocator()),
   );
+  serviceLocator.registerLazySingleton<PasswordRecoveryRepository>(
+    () => PasswordRecoveryRepositoryImpl(serviceLocator<AuthApi>()),
+  );
+  serviceLocator.registerLazySingleton<PasswordRecoveryService>(
+    () => PasswordRecoveryService(serviceLocator<PasswordRecoveryRepository>()),
+  );
   serviceLocator.registerLazySingleton<SessionFacade>(() {
     final session = SessionFacade(serviceLocator());
     session.addListener(() {
       if (session.state is Unauthenticated || session.state is SessionExpired) {
         serviceLocator<PublishedModelSyncService>().clear();
+        serviceLocator<NavigationSessionRecorder>().dismiss();
+      } else if (session.state is Authenticated) {
+        serviceLocator<FeedbackOutbox>().flush();
       }
     });
     return session;
@@ -122,12 +142,53 @@ Future<void> setupDependencies() async {
     ),
   );
   serviceLocator.registerLazySingleton<IndoorNavigationCubit>(
-    () => IndoorNavigationCubit(
-      serviceLocator<IndoorNavigationRepository>(),
-      AndroidNavigationScanService(
-        serviceLocator<BlePlatformDataProvider>(),
-        serviceLocator<BlePermissionService>(),
+    () {
+      final navigation = IndoorNavigationCubit(
+        serviceLocator<IndoorNavigationRepository>(),
+        AndroidNavigationScanService(
+          serviceLocator<BlePlatformDataProvider>(),
+          serviceLocator<BlePermissionService>(),
+        ),
+      );
+      serviceLocator<NavigationSessionRecorder>().attach(navigation);
+      serviceLocator<VoiceGuidanceService>().attach(navigation);
+      return navigation;
+    },
+  );
+  serviceLocator.registerLazySingleton<SpeechEngine>(AndroidSpeechEngine.new);
+  serviceLocator.registerLazySingleton<ScreenReader>(AndroidScreenReader.new);
+  serviceLocator.registerLazySingleton<VoiceGuidanceService>(() {
+    final profiles = serviceLocator<ProfileRepository>();
+    return VoiceGuidanceService(
+      serviceLocator<SpeechEngine>(),
+      serviceLocator<ScreenReader>(),
+      loadPreference: () async => (await profiles.preferences()).voiceGuidance,
+      preferenceChanges: profiles.savedPreferences.map(
+        (preferences) => preferences.voiceGuidance,
       ),
+      siteMaps: serviceLocator<SiteMapRepository>(),
+    );
+  });
+  serviceLocator.registerLazySingleton<FeedbackRepository>(
+    () => FeedbackHttpRepository(
+      serviceLocator<AuthorizedClient>(),
+      serviceLocator<ApiConfiguration>(),
+    ),
+  );
+  serviceLocator.registerLazySingleton<FeedbackStore>(
+    () => SecureFeedbackStore(serviceLocator<FlutterSecureStorage>()),
+  );
+  serviceLocator.registerLazySingleton<FeedbackOutbox>(
+    () => FeedbackOutbox(
+      serviceLocator<FeedbackRepository>(),
+      serviceLocator<FeedbackStore>(),
+      account: () => serviceLocator<SessionFacade>().userId,
+    ),
+  );
+  serviceLocator.registerLazySingleton<NavigationSessionRecorder>(
+    () => NavigationSessionRecorder(
+      serviceLocator<FeedbackOutbox>(),
+      account: () => serviceLocator<SessionFacade>().userId,
     ),
   );
   serviceLocator.registerLazySingleton<PublishedModelRepository>(
