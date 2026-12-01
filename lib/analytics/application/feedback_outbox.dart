@@ -50,13 +50,21 @@ class FeedbackOutbox extends ChangeNotifier implements NavigationSessionLog {
   List<FeedbackSubmission> get items =>
       _itemsOwner == account() ? _items : const [];
 
-  /// Whether the session was rated on this device, delivered or not.
-  bool rated(String sessionId) =>
-      _rated.contains(sessionId) ||
-      items.any(
+  /// Whether the API acknowledged the rating.
+  bool rated(String sessionId) => _rated.contains(sessionId);
+
+  FeedbackStatus? ratingStatus(String sessionId) =>
+      _queuedRating(items, sessionId)?.status;
+
+  FeedbackSubmission? _queuedRating(
+    List<FeedbackSubmission> feedback,
+    String sessionId,
+  ) => feedback
+      .where(
         (item) =>
             item.kind == FeedbackKind.rating && item.session?.id == sessionId,
-      );
+      )
+      .firstOrNull;
 
   @override
   Future<void> record(String account, NavigationSession session) async {
@@ -83,17 +91,19 @@ class FeedbackOutbox extends ChangeNotifier implements NavigationSessionLog {
     try {
       await _update(owner, (content) {
         final sessionId = submission.session?.id;
-        if (submission.kind == FeedbackKind.rating &&
-            sessionId != null &&
-            (_rated.contains(sessionId) ||
-                content.feedback.any(
-                  (item) =>
-                      item.kind == FeedbackKind.rating &&
-                      item.session?.id == sessionId,
-                ))) {
-          refused = FeedbackOutcome.alreadyRated;
-        } else if (content.feedback.length >= maxFeedback) {
-          refused = FeedbackOutcome.full;
+        if (submission.kind == FeedbackKind.rating && sessionId != null) {
+          refused = rated(sessionId)
+              ? FeedbackOutcome.alreadyRated
+              : switch (_queuedRating(content.feedback, sessionId)?.status) {
+                  FeedbackStatus.pending => FeedbackOutcome.pending,
+                  FeedbackStatus.invalidLocation =>
+                    FeedbackOutcome.invalidLocation,
+                  FeedbackStatus.rejected => FeedbackOutcome.rejected,
+                  null => null,
+                };
+        }
+        if (content.feedback.length >= maxFeedback) {
+          refused ??= FeedbackOutcome.full;
         }
         if (refused != null) return content;
         return OutboxContent(
