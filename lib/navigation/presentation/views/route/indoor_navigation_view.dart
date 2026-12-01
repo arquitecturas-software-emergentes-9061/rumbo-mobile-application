@@ -161,6 +161,7 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
       widget.navigation,
       _ar,
       onTurn: widget.voice?.onArTurn,
+      onTrackingPaused: widget.voice?.pauseArTurns,
     );
     _startAfterDestinationSelection();
   }

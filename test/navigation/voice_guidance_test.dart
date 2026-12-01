@@ -367,15 +367,30 @@ void main() {
       await wait();
       expect(engine.spoken, isEmpty);
     });
+
+    test(
+      'pausing tracking drops a turn and lets it be detected again',
+      () async {
+        voice.onArTurn(RouteTurn.left);
+        voice.pauseArTurns();
+        await wait();
+        expect(engine.spoken, isEmpty);
+        voice.onArTurn(RouteTurn.left);
+        await wait();
+        expect(engine.spoken, ['Gira a la izquierda.']);
+      },
+    );
   });
 
   test('the coordinator passes the turn of Unity and keeps the HUD', () async {
     final turns = <RouteTurn>[];
+    var pauses = 0;
     final bridge = _ArBridge();
     final coordinator = NavigationArCoordinator(
       navigation,
       bridge,
       onTurn: turns.add,
+      onTrackingPaused: () => pauses++,
     );
     addTearDown(coordinator.dispose);
     await show(
@@ -418,6 +433,9 @@ void main() {
       RouteTurn.straight,
       RouteTurn.straight,
     ]);
+    bridge.controller.add({'state': 'limited'});
+    await pumpEventQueue();
+    expect(pauses, 1);
   });
 
   group('playback', () {
