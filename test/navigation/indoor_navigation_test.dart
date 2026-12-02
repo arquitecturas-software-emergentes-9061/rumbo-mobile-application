@@ -13,6 +13,7 @@ import 'package:rumbo_mobile_application/navigation/domain/entities/destination.
 import 'package:rumbo_mobile_application/navigation/domain/entities/indoor_navigation.dart';
 import 'package:rumbo_mobile_application/navigation/domain/entities/indoor_site_map.dart';
 import 'package:rumbo_mobile_application/navigation/domain/repositories/indoor_navigation_repository.dart';
+import 'package:rumbo_mobile_application/navigation/infrastructure/repositories/secure_navigation_checkpoint_store.dart';
 import 'package:rumbo_mobile_application/navigation/domain/services/rssi_window_service.dart';
 import 'package:rumbo_mobile_application/navigation/domain/services/route_tracking_service.dart';
 import 'package:rumbo_mobile_application/navigation/domain/services/voice_instruction_service.dart';
@@ -21,6 +22,8 @@ import 'package:rumbo_mobile_application/navigation/infrastructure/data_sources/
 import 'package:rumbo_mobile_application/navigation/infrastructure/repositories/indoor_navigation_http_repository.dart';
 import 'package:rumbo_mobile_application/navigation/presentation/views/route/indoor_navigation_view.dart';
 import 'package:rumbo_mobile_application/shared/infrastructure/config/api_configuration.dart';
+
+import '../session_test.dart' show MemoryStorage;
 
 final time = DateTime.utc(2026, 11, 23);
 final id = BeaconIdentifier(
@@ -132,6 +135,73 @@ class ArTransport extends ArPlatformBridge {
 }
 
 void main() {
+  test(
+    'route reopens at the saved segment without trusting an old AR reference',
+    () async {
+      final checkpoints = SecureNavigationCheckpointStore(MemoryStorage());
+      final initialScan = Scan(), resumedScan = Scan(), otherScan = Scan();
+      final repo = Repository();
+      final initial = IndoorNavigationCubit(
+        repo,
+        initialScan,
+        checkpoints: checkpoints,
+        clock: () => time,
+      );
+      await initial.restoreFor('account.owner');
+      await initial.start(target);
+      repo.pending = Completer<PublishedRoute>()
+        ..complete(
+          PublishedRoute(
+            siteId: 'site',
+            modelVersionId: 'v',
+            nodes: const [
+              RouteNode('a', 'f', 'p', 0, 0),
+              RouteNode('middle', 'f', 'p', 5, 0),
+              RouteNode('b', 'f', 'p', 10, 0),
+            ],
+          ),
+        );
+      await initial.acceptPosition(fix('a'));
+      await initial.acceptPosition(
+        fix('middle', at: time.add(const Duration(seconds: 1))),
+      );
+      expect(initial.state.progress?.nodeIndex, 1);
+
+      final sessionId = initial.state.sessionId;
+      await initial.close();
+      final other = IndoorNavigationCubit(
+        repo,
+        otherScan,
+        checkpoints: checkpoints,
+      );
+      expect(await other.restoreFor('account.other'), isNull);
+      await other.close();
+
+      final resumed = IndoorNavigationCubit(
+        repo,
+        resumedScan,
+        checkpoints: checkpoints,
+      );
+      final restored = await resumed.restoreFor('account.owner');
+      expect(restored?.nodeId, target.nodeId);
+      expect(restored?.preferences.avoidStairs, isTrue);
+      expect(resumed.state.sessionId, sessionId);
+      expect(resumed.state.progress?.nodeIndex, 1);
+      expect(resumed.state.progress?.fraction, .5);
+      expect(resumed.state.mode, GuidanceMode.map);
+      expect(resumed.state.spatialReferenceReady, isFalse);
+      expect(resumed.canOpenAr, isFalse);
+      expect(resumed.state.canConfirmArrival, isFalse);
+      await pumpEventQueue();
+      expect(resumedScan.starts, 1);
+      await resumed.stop();
+      expect(await checkpoints.read('account.owner'), isNull);
+      await resumed.close();
+      await initialScan.controller.close();
+      await otherScan.controller.close();
+      await resumedScan.controller.close();
+    },
+  );
   test('uses Planning names only for valid iBeacon identities', () async {
     final repository = IndoorNavigationHttpRepository(
       MockClient((request) async {

@@ -6,6 +6,7 @@ import '../domain/entities/ble_scan_event.dart';
 import '../domain/entities/indoor_navigation.dart';
 import '../domain/entities/indoor_site_map.dart';
 import '../domain/repositories/indoor_navigation_repository.dart';
+import '../domain/repositories/navigation_checkpoint_store.dart';
 import '../domain/services/rssi_window_service.dart';
 import '../domain/services/arrival_detection_service.dart';
 import '../domain/services/route_tracking_service.dart';
@@ -43,6 +44,7 @@ class IndoorNavigationState {
         !recalculating &&
         nodes != null &&
         reached != null &&
+        position != null &&
         reached >= nodes.length - 3 &&
         nodes[reached].floorId == nodes.last.floorId;
   }
@@ -89,6 +91,7 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
     DateTime Function()? clock,
     this.cooldown = const Duration(seconds: 15),
     this.fixLifetime = const Duration(seconds: 12),
+    this.checkpoints,
   }) : filter = filter ?? RssiWindowService(window: const Duration(seconds: 5)),
        deviation = deviation ?? DeviationService(),
        clock = clock ?? DateTime.now,
@@ -99,6 +102,9 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
   final DeviationService deviation;
   final DateTime Function() clock;
   final Duration cooldown, fixLifetime;
+  final NavigationCheckpointStore? checkpoints;
+  String? _checkpointOwner;
+  Future<void>? _checkpointWrite;
   final _tracker = RouteTrackingService();
   final _doorArrival = ArrivalDetectionService();
   StreamSubscription<BleScanEvent>? _ble;
@@ -108,6 +114,86 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
   bool _resolving = false, _starting = false;
   bool _manualOriginUsedInAr = false;
   DateTime? _lastResolution, _lastRouteRequest, _lastArEvent;
+
+  Future<NavigationTarget?> restoreFor(String owner) async {
+    final store = checkpoints;
+    if (store == null || isClosed) return null;
+    if (_checkpointOwner == owner) return state.target;
+    if (state.sessionId.isNotEmpty) await stop();
+    if (isClosed) return null;
+    _checkpointOwner = owner;
+    final generation = ++_generation;
+    try {
+      await _checkpointWrite;
+      final saved = await store.read(owner);
+      if (saved == null || isClosed || generation != _generation) return null;
+      final index = saved.reachedIndex;
+      emit(
+        IndoorNavigationState(
+          sessionId: saved.sessionId,
+          target: saved.target,
+          route: saved.route,
+          progress: RouteProgress(
+            index,
+            index,
+            index / (saved.route.nodes.length - 1),
+            false,
+          ),
+          message:
+              'Retomamos tu recorrido en 2D. Confirma tu ubicación para volver a usar AR.',
+        ),
+      );
+      _starting = true;
+      unawaited(_startScanner(saved.target, generation));
+      return saved.target;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  void onChange(Change<IndoorNavigationState> change) {
+    super.onChange(change);
+    final owner = _checkpointOwner;
+    final store = checkpoints;
+    if (owner == null || store == null) return;
+    final next = change.nextState;
+    final before = change.currentState;
+    final route = next.route;
+    if (next.sessionId.isEmpty ||
+        next.arrived ||
+        (next.routeInvalid && !next.recalculating)) {
+      if (before.route != null) _writeCheckpoint(store, owner, null);
+    } else if (route != null &&
+        !next.routeInvalid &&
+        (route != before.route ||
+            next.progress?.nodeIndex != before.progress?.nodeIndex ||
+            before.routeInvalid)) {
+      _writeCheckpoint(
+        store,
+        owner,
+        NavigationCheckpoint(
+          sessionId: next.sessionId,
+          target: next.target!,
+          route: route,
+          reachedIndex: next.progress?.nodeIndex ?? 0,
+        ),
+      );
+    }
+  }
+
+  void _writeCheckpoint(
+    NavigationCheckpointStore store,
+    String owner,
+    NavigationCheckpoint? value,
+  ) {
+    final pending = _checkpointWrite;
+    _checkpointWrite =
+        (pending == null
+                ? store.write(owner, value)
+                : pending.then((_) => store.write(owner, value)))
+            .catchError((Object _) {});
+  }
 
   Future<void> start(NavigationTarget target) async {
     if (_starting) return;
@@ -346,24 +432,48 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
     ++_routeRequest;
     _manualOriginUsedInAr = false;
     deviation.reset();
+    final position = IndoorPosition(
+      siteId: map.siteId,
+      floorId: floor.floorId,
+      nodeId: point.id,
+      modelVersionId: map.modelVersionId,
+      planVersionId: floor.planVersionId,
+      x: point.x,
+      y: point.y,
+      observedAt: clock(),
+      reliable: true,
+      metersPerUnit: floor.metersPerUnit,
+      userConfirmed: true,
+    );
+    final savedRoute = state.route;
+    if (savedRoute != null && !state.routeInvalid && state.position == null) {
+      final progress = _tracker.match(
+        savedRoute,
+        position,
+        previous: state.progress,
+      );
+      if (progress != null &&
+          progress.nodeIndex >= (state.progress?.nodeIndex ?? 0)) {
+        emit(
+          state.copy(
+            position: position,
+            quality: LocationQuality.located,
+            progress: progress,
+            message: 'Ubicación confirmada. Continúa tu recorrido.',
+          ),
+        );
+        return;
+      }
+    }
     emit(
       IndoorNavigationState(
         sessionId: state.sessionId,
         target: target,
         quality: LocationQuality.located,
-        position: IndoorPosition(
-          siteId: map.siteId,
-          floorId: floor.floorId,
-          nodeId: point.id,
-          modelVersionId: map.modelVersionId,
-          planVersionId: floor.planVersionId,
-          x: point.x,
-          y: point.y,
-          observedAt: clock(),
-          reliable: true,
-          metersPerUnit: floor.metersPerUnit,
-          userConfirmed: true,
-        ),
+        route: savedRoute,
+        progress: state.progress,
+        routeInvalid: savedRoute != null,
+        position: position,
         message: 'Ubicación confirmada en el plano.',
       ),
     );
@@ -396,6 +506,7 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
       );
       return;
     }
+    final isResumeFix = state.position == null && state.route != null;
     emit(
       state.copy(
         position: position,
@@ -422,6 +533,12 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
     // AR progress is based on tracked waypoints. A snapped BLE observation
     // can identify a reference even before the visitor has reached it.
     final progress = _tracker.match(route, position, previous: state.progress);
+    if (isResumeFix &&
+        (progress == null ||
+            progress.nodeIndex < (state.progress?.nodeIndex ?? 0))) {
+      await recalculate(retry: true);
+      return;
+    }
     if (route.legKinds.isNotEmpty && route.legKinds.last == 'DOORWAY') {
       _doorArrival.watch(route);
       if (state.mode != GuidanceMode.ar &&
@@ -724,10 +841,13 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
     _doorArrival.reset();
     _manualOriginUsedInAr = false;
     if (!isClosed) emit(const IndoorNavigationState());
+    final pending = _checkpointWrite;
+    if (pending != null) await pending;
   }
 
   @override
   Future<void> close() async {
+    _checkpointOwner = null;
     await stop();
     return super.close();
   }

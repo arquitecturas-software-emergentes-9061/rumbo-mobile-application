@@ -12,6 +12,30 @@ class SignalSurveyHttpRepository implements SignalSurveyRepository {
   final http.Client client;
   final ApiConfiguration configuration;
 
+  Uri _surveysUri(String siteId) => configuration.baseUrl.resolve(
+    '/api/v1/navigation/sites/${Uri.encodeComponent(siteId)}/signal-surveys',
+  );
+
+  @override
+  Future<Set<String>> measuredNodes(
+    String siteId,
+    String modelVersionId,
+  ) async {
+    final response = await client
+        .get(_surveysUri(siteId))
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      throw const FormatException('No se pudo consultar la calibración.');
+    }
+    final surveys = jsonDecode(response.body) as List;
+    return {
+      for (final survey in surveys.cast<Map<String, dynamic>>())
+        if (survey['active'] == true &&
+            survey['modelVersionId'] == modelVersionId)
+          survey['nodeId'] as String,
+    };
+  }
+
   @override
   Future<void> register({
     required String siteId,
@@ -21,10 +45,7 @@ class SignalSurveyHttpRepository implements SignalSurveyRepository {
     required DateTime capturedAt,
     required List<FilteredBeacon> signals,
   }) async {
-    final site = Uri.encodeComponent(siteId);
-    final uri = configuration.baseUrl.resolve(
-      '/api/v1/navigation/sites/$site/signal-surveys',
-    );
+    final uri = _surveysUri(siteId);
     final response = await client
         .post(
           uri,
