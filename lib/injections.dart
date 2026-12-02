@@ -1,5 +1,7 @@
 import 'package:get_it/get_it.dart';
 import 'navigation/application/indoor_navigation_cubit.dart';
+import 'navigation/domain/entities/indoor_navigation.dart';
+import 'profiles/infrastructure/guest_route_preferences_store.dart';
 import 'navigation/infrastructure/repositories/secure_navigation_checkpoint_store.dart';
 import 'navigation/application/voice_guidance_service.dart';
 import 'navigation/domain/repositories/indoor_navigation_repository.dart';
@@ -149,6 +151,15 @@ Future<void> setupDependencies() async {
         serviceLocator<BlePlatformDataProvider>(),
         serviceLocator<BlePermissionService>(),
       ),
+      guestPreferences: () async {
+        if (serviceLocator<SessionFacade>().state is! GuestSession) return null;
+        final preference = await serviceLocator<ProfileRepository>()
+            .preferences();
+        return MobilityPreferences(
+          accessibleOnly: preference.accessibleOnly,
+          avoidStairs: preference.avoidStairs,
+        );
+      },
       checkpoints: SecureNavigationCheckpointStore(
         serviceLocator<FlutterSecureStorage>(),
       ),
@@ -164,10 +175,7 @@ Future<void> setupDependencies() async {
     return VoiceGuidanceService(
       serviceLocator<SpeechEngine>(),
       serviceLocator<ScreenReader>(),
-      loadPreference: () async =>
-          serviceLocator<SessionFacade>().state is GuestSession
-          ? false
-          : (await profiles.preferences()).voiceGuidance,
+      loadPreference: () async => (await profiles.preferences()).voiceGuidance,
       preferenceChanges: profiles.savedPreferences.map(
         (preferences) => preferences.voiceGuidance,
       ),
@@ -219,8 +227,14 @@ Future<void> setupDependencies() async {
     () => PublishedModelSyncCubit(serviceLocator<PublishedModelSyncService>()),
   );
   serviceLocator.registerLazySingleton<ProfileRepository>(
-    () =>
-        ProfileRepository(serviceLocator<AuthorizedClient>(), serviceLocator()),
+    () => ProfileRepository(
+      serviceLocator<AuthorizedClient>(),
+      serviceLocator(),
+      guestStore: GuestRoutePreferencesStore(
+        serviceLocator<FlutterSecureStorage>(),
+      ),
+      isGuest: () => serviceLocator<SessionFacade>().state is GuestSession,
+    ),
   );
   serviceLocator.registerFactory<SessionCubit>(
     () => SessionCubit(serviceLocator()),

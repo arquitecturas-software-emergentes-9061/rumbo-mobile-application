@@ -31,7 +31,7 @@ class RecentDestinationTile extends StatelessWidget {
       title: Text(
         destination.name,
         style: const TextStyle(
-          color: RumboColors.primary,
+          color: RumboColors.textPrimary,
           fontWeight: FontWeight.w500,
         ),
       ),
@@ -88,7 +88,7 @@ class DestinationResultCard extends StatelessWidget {
                     Text(
                       destination.name,
                       style: const TextStyle(
-                        color: RumboColors.primary,
+                        color: RumboColors.textPrimary,
                         fontWeight: FontWeight.w600,
                         fontSize: 15,
                       ),

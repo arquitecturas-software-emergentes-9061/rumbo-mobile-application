@@ -9,6 +9,7 @@ import 'package:rumbo_mobile_application/iam/application/session_facade.dart';
 import 'package:rumbo_mobile_application/iam/infrastructure/secure_session_storage.dart';
 import 'package:rumbo_mobile_application/iam/presentation/auth_screens.dart';
 import 'package:rumbo_mobile_application/injections.dart';
+import 'package:rumbo_mobile_application/profiles/infrastructure/guest_route_preferences_store.dart';
 import 'package:rumbo_mobile_application/navigation/presentation/views/home/home_screen.dart';
 import 'package:rumbo_mobile_application/shared/infrastructure/navigation/router.dart';
 import 'session_test.dart' show MemoryStorage, facade, ok, seed, tokens;
@@ -38,6 +39,41 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Iniciar sesión'), findsOneWidget);
     expect(find.widgetWithText(OutlinedButton, 'Crear cuenta'), findsOneWidget);
   });
+
+  testWidgets(
+    'guest Profile saves preferences on the device without signing in',
+    (tester) async {
+      addTearDown(serviceLocator.reset);
+      await setupDependencies();
+      serviceLocator.allowReassignment = true;
+      final storage = MemoryStorage();
+      final client = MockClient(
+        (_) async => throw StateError('Guest settings must not use the API'),
+      );
+      serviceLocator.registerSingleton<FlutterSecureStorage>(storage);
+      serviceLocator.registerSingleton<http.Client>(client);
+      final session = facade(storage, client)..continueAsGuest();
+      serviceLocator.registerSingleton<SessionFacade>(session);
+      final router = buildRouter(session);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      router.go('/home');
+      await tester.pumpAndSettle();
+      expect(find.text('Avisos'), findsNothing);
+      await tester.tap(find.text('Perfil'));
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, '/profile');
+      expect(find.text('Modo invitado'), findsOneWidget);
+      for (final option in ['Evitar escaleras', 'Indicaciones por voz']) {
+        await tester.tap(find.text(option));
+        await tester.pumpAndSettle();
+      }
+      final saved = await GuestRoutePreferencesStore(storage).read();
+      expect(saved.avoidStairs, isTrue);
+      expect(saved.voiceGuidance, isTrue);
+      expect(session.state, isA<GuestSession>());
+    },
+  );
 
   testWidgets('guest cannot open BLE calibration even through its path', (
     tester,

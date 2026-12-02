@@ -7,11 +7,13 @@ class ProfilePreferencesPanel extends StatefulWidget {
   const ProfilePreferencesPanel({
     required this.repository,
     this.onConfigured,
+    this.showSetupPrompt = true,
     super.key,
   });
 
   final ProfileRepository repository;
   final VoidCallback? onConfigured;
+  final bool showSetupPrompt;
 
   @override
   State<ProfilePreferencesPanel> createState() =>
@@ -62,18 +64,14 @@ class _ProfilePreferencesPanelState extends State<ProfilePreferencesPanel> {
         if (value == null && !_busy)
           TextButton(onPressed: () => _load(), child: const Text('Reintentar')),
         if (value != null) ...[
-          if (!value.configured)
+          if (widget.showSetupPrompt && !value.configured)
             const Text('Configura tus preferencias de ruta.'),
           RoutePreferenceControls(
             avoidStairs: value.avoidStairs,
-            simplerRoute: value.simplerRoute,
             voiceGuidance: value.voiceGuidance,
             onAvoidStairsChanged: _busy
                 ? null
                 : (v) => _load(value.copyWith(avoidStairs: v)),
-            onSimplerRouteChanged: _busy
-                ? null
-                : (v) => _load(value.copyWith(simplerRoute: v)),
             onVoiceGuidanceChanged: _busy
                 ? null
                 : (v) => _load(value.copyWith(voiceGuidance: v)),
