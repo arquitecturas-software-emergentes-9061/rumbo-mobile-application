@@ -9,10 +9,12 @@ class RumboShell extends StatelessWidget {
   const RumboShell({
     required this.navigationShell,
     this.notifications,
+    this.guest = false,
     super.key,
   });
 
   final StatefulNavigationShell navigationShell;
+  final bool guest;
 
   /// Notification center shared by the badge and the notifications tab.
   final NotificationCenterCubit? notifications;
@@ -20,9 +22,12 @@ class RumboShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider<NotificationCenterCubit>(
-      create: (_) =>
-          (notifications ?? serviceLocator<NotificationCenterCubit>())
-            ..refresh(),
+      create: (_) {
+        final cubit =
+            notifications ?? serviceLocator<NotificationCenterCubit>();
+        if (!guest) cubit.refresh();
+        return cubit;
+      },
       child: Scaffold(
         body: navigationShell,
         bottomNavigationBar:

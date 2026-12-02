@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../../infrastructure/data_sources/destination_remote_data_source.dart';
+import '../../../infrastructure/repositories/destination_repository_impl.dart';
+import '../../../../iam/application/authorized_client.dart';
+import '../../../../shared/infrastructure/config/api_configuration.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:rumbo_mobile_application/injections.dart';
@@ -12,13 +16,25 @@ import 'package:rumbo_mobile_application/navigation/presentation/widgets/destina
 import 'package:rumbo_mobile_application/navigation/presentation/widgets/navigation_chrome.dart';
 
 class SearchScreen extends StatelessWidget {
-  const SearchScreen({super.key});
+  const SearchScreen({this.siteId, super.key});
+  final String? siteId;
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) => DestinationSearchBloc(
-        facade: serviceLocator<DestinationSearchFacadeService>(),
+        facade: siteId == null
+            ? serviceLocator<DestinationSearchFacadeService>()
+            : DestinationSearchFacadeService(
+                repository: DestinationRepositoryImpl(
+                  DestinationRemoteDataSource(
+                    client: serviceLocator<AuthorizedClient>(),
+                    configuration: serviceLocator<ApiConfiguration>(),
+                    path:
+                        '/api/v1/navigation/sites/${Uri.encodeComponent(siteId!)}/destinations',
+                  ),
+                ),
+              ),
       )..add(const DirectoryRequested()),
       child: const _SearchView(),
     );
