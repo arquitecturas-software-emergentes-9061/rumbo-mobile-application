@@ -172,6 +172,8 @@ void main() {
     ).length, 1);
     expect(storage.values.toString(), contains('refresh-login'));
     expect(storage.values.toString(), isNot(contains('access-login')));
+    expect(find.text('Bienvenido a Rumbo'), findsOneWidget);
+    await tap('Perfil');
     expect(find.text('Configura tus preferencias de ruta.'), findsOneWidget);
     for (final index in [0, 1]) {
       final control = find.byType(SwitchListTile).at(index);

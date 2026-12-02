@@ -131,7 +131,11 @@ class VoiceGuidanceService extends Cubit<VoiceGuidanceState> {
     _arTimer?.cancel();
     if (turn == RouteTurn.straight) return;
     _arTimer = Timer(arTurnDelay, () {
-      if (_last.mode != GuidanceMode.ar || _arrived) return;
+      if (_last.mode != GuidanceMode.ar ||
+          !_last.spatialReferenceReady ||
+          _arrived) {
+        return;
+      }
       _say(
         VoiceInstruction(switch (turn) {
           RouteTurn.left => 'Gira a la izquierda.',
@@ -140,6 +144,16 @@ class VoiceGuidanceService extends Cubit<VoiceGuidanceState> {
         }, VoicePriority.turn),
       );
     });
+  }
+
+  void pauseArTurns() {
+    _arTimer?.cancel();
+    _arTurn = RouteTurn.straight;
+    if (_waiting?.priority == VoicePriority.turn) _waiting = null;
+    if (_latest?.priority == VoicePriority.turn) {
+      _latest = null;
+      emit(state.copy(instruction: () => null));
+    }
   }
 
   void _onNavigation(IndoorNavigationState next) {
@@ -151,9 +165,9 @@ class VoiceGuidanceService extends Cubit<VoiceGuidanceState> {
         ? before
         : const IndoorNavigationState();
 
-    if (next.mode != GuidanceMode.ar) {
-      _arTimer?.cancel();
-      _arTurn = RouteTurn.straight;
+    if (previous.mode == GuidanceMode.ar &&
+        (next.mode != GuidanceMode.ar || !next.spatialReferenceReady)) {
+      pauseArTurns();
     }
     if (next.arrived) {
       _arrived = true;
@@ -243,9 +257,7 @@ class VoiceGuidanceService extends Cubit<VoiceGuidanceState> {
       );
     } else if (next.quality == LocationQuality.located && _lost) {
       _lost = false;
-      _say(
-        const VoiceInstruction('Ubicación recuperada.', VoicePriority.info),
-      );
+      _say(const VoiceInstruction('Ubicación recuperada.', VoicePriority.info));
     }
   }
 

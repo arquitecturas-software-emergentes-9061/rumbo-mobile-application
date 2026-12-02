@@ -25,6 +25,9 @@ class _Scan implements NavigationScanService {
 
 class _Routes implements IndoorNavigationRepository {
   @override
+  Future<Map<BeaconIdentifier, String>> beaconNames(String siteId) async => {};
+
+  @override
   Future<Set<BeaconIdentifier>> beacons(String site) async => {
     BeaconIdentifier(
       uuid: '00000000-0000-0000-0000-000000000001',
@@ -36,15 +39,17 @@ class _Routes implements IndoorNavigationRepository {
   Future<IndoorPosition?> resolve(String site, List<FilteredBeacon> s) async =>
       null;
   @override
-  Future<PublishedRoute> route(NavigationTarget target, IndoorPosition o) async =>
-      PublishedRoute(
-        siteId: 'site',
-        modelVersionId: 'v',
-        nodes: [
-          const RouteNode('a', 'f', 'p', 0, 0),
-          RouteNode(target.nodeId, 'f', 'p', 10, 0),
-        ],
-      );
+  Future<PublishedRoute> route(
+    NavigationTarget target,
+    IndoorPosition o,
+  ) async => PublishedRoute(
+    siteId: 'site',
+    modelVersionId: 'v',
+    nodes: [
+      const RouteNode('a', 'f', 'p', 0, 0),
+      RouteNode(target.nodeId, 'f', 'p', 10, 0),
+    ],
+  );
 }
 
 class _Log implements NavigationSessionLog {
@@ -163,6 +168,7 @@ void main() {
 
   test('arriving in AR finishes it', () async {
     await begin();
+    await navigation.acceptPosition(at('a', 0));
     navigation
       ..arOpened()
       ..arCalibrated()

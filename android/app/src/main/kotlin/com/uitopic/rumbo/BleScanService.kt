@@ -180,7 +180,7 @@ class BleScanService : Service() {
                 return
             }
             val settings = ScanSettings.Builder()
-                .setScanMode(if (navigation) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_BALANCED)
+                .setScanMode(if (navigation || discovery) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_BALANCED)
                 .setReportDelay(0L)
                 .build()
             windowResults = 0
@@ -201,16 +201,18 @@ class BleScanService : Service() {
     private fun finishWindow() {
         if (!running) return
         stopScan()
-        if (windowResults == 0) {
-            BleScanBus.updateStatus(
-                if (discovery) "noDevices" else "empty",
-                "No se detectaron balizas en esta ventana.",
-            )
-        }
         if (discovery) {
+            BleScanBus.updateStatus(
+                if (windowResults == 0) "noDevices" else "discoveryComplete",
+                if (windowResults == 0) "El escaneo terminó sin recibir anuncios BLE." else "",
+            )
             stopSelf()
         } else {
-            if (windowResults > 0) BleScanBus.updateStatus("paused", "Pausa para ahorrar batería.")
+            if (windowResults == 0) {
+                BleScanBus.updateStatus("empty", "No se detectaron balizas en esta ventana.")
+            } else {
+                BleScanBus.updateStatus("paused", "Pausa para ahorrar batería.")
+            }
             handler.postDelayed({ startWindow() }, IDLE_MS)
         }
     }
@@ -219,7 +221,8 @@ class BleScanService : Service() {
         if (!running || !scanning) return
         val now = System.currentTimeMillis()
         if (!hasScanPermissions()) {
-            fail("Permiso BLE revocado.")
+            BleScanBus.updateStatus("permissionsDenied", "Permiso BLE revocado.")
+            stopSelf()
             return
         }
         val deviceId = result.device.address ?: return
@@ -227,11 +230,13 @@ class BleScanService : Service() {
         val manufacturerData = manufacturerDataHex(result)
         windowResults++
 
-        if (now - (lastEmittedAt[deviceId] ?: 0L) >= EVENT_INTERVAL_MS) {
-            lastEmittedAt[deviceId] = now
+        // A name-only scan response must not throttle a later iBeacon packet.
+        val eventKey = if (discovery) "$deviceId/$manufacturerData" else deviceId
+        if (now - (lastEmittedAt[eventKey] ?: 0L) >= EVENT_INTERVAL_MS) {
+            lastEmittedAt[eventKey] = now
             val ageNanos = (android.os.SystemClock.elapsedRealtimeNanos() - result.timestampNanos)
                 .coerceAtLeast(0)
-            val observed = if (navigation && result.timestampNanos > 0) {
+            val observed = if (result.timestampNanos > 0) {
                 now - TimeUnit.NANOSECONDS.toMillis(ageNanos)
             } else now
             BleScanBus.observation(deviceId, name, result.rssi, observed, manufacturerData)

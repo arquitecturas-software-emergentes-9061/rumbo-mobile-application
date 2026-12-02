@@ -31,7 +31,14 @@ Cada contexto incorpora sus capas cuando se implemente el primer caso de uso. La
 
 ## Ejecutar
 
-Se necesita Flutter con Dart compatible con `pubspec.yaml` y el entorno Android configurado. El proyecto Android base ya está incluido; el target iOS todavía no se ha generado y requerirá Mac y Xcode. En este entorno no está disponible el SDK Android:
+Para reproducir la validación de esta rama usa **Flutter 3.44.9 / Dart 3.12.2**. El lockfile alinea
+`meta` y `test_api` con las versiones fijadas por ese SDK; conserva las dependencias de aplicación del equipo.
+Comprueba `flutter --version` y ejecuta `flutter pub get --enforce-lockfile` antes de las pruebas.
+Un SDK diferente puede exigir otras versiones de las dependencias de Flutter; no regeneres el lockfile
+como parte de la ejecución normal de tests.
+
+El proyecto Android base ya está incluido; el target iOS todavía no se ha generado y requerirá Mac y Xcode.
+Para ejecutar Android necesitas el SDK Android configurado:
 
 ```sh
 flutter pub get

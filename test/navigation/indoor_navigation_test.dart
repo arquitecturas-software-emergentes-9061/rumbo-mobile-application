@@ -15,6 +15,7 @@ import 'package:rumbo_mobile_application/navigation/domain/entities/indoor_site_
 import 'package:rumbo_mobile_application/navigation/domain/repositories/indoor_navigation_repository.dart';
 import 'package:rumbo_mobile_application/navigation/domain/services/rssi_window_service.dart';
 import 'package:rumbo_mobile_application/navigation/domain/services/route_tracking_service.dart';
+import 'package:rumbo_mobile_application/navigation/domain/services/voice_instruction_service.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/data_sources/ar_platform_bridge.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/data_sources/navigation_ar_coordinator.dart';
 import 'package:rumbo_mobile_application/navigation/infrastructure/repositories/indoor_navigation_http_repository.dart';
@@ -84,6 +85,8 @@ class Repository implements IndoorNavigationRepository {
   @override
   Future<Set<BeaconIdentifier>> beacons(String site) async => {id};
   @override
+  Future<Map<BeaconIdentifier, String>> beaconNames(String siteId) async => {};
+  @override
   Future<IndoorPosition?> resolve(
     String site,
     List<FilteredBeacon> signals,
@@ -129,6 +132,36 @@ class ArTransport extends ArPlatformBridge {
 }
 
 void main() {
+  test('uses Planning names only for valid iBeacon identities', () async {
+    final repository = IndoorNavigationHttpRepository(
+      MockClient((request) async {
+        expect(request.url.path, '/api/v1/sites/site/beacons');
+        return http.Response(
+          jsonEncode([
+            {
+              'proximityUuid': id.uuid,
+              'major': id.major,
+              'minor': id.minor,
+              'name': ' Xiaomi - Puerta del Baño ',
+            },
+            {
+              'proximityUuid': 'invalid',
+              'major': 1,
+              'minor': 1,
+              'name': 'Otro dispositivo',
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+      ApiConfiguration(baseUrl: Uri.parse('https://example.test')),
+    );
+    expect(await repository.beaconNames('site'), {
+      id: 'Xiaomi - Puerta del Baño',
+    });
+  });
+
   test(
     'a doorway arrival is automatic after stable fixes at the exact destination',
     () async {
@@ -268,6 +301,109 @@ void main() {
       expect(cubit.state.sessionId, session);
       expect(cubit.state.route, same(route));
       expect(scan.starts, 1);
+    },
+  );
+
+  test(
+    'AR pauses progress and voice during tracking loss, then resumes both',
+    () async {
+      var now = DateTime.now().toUtc();
+      final scan = Scan(), ar = ArTransport();
+      final repo = Repository()..pending = Completer<PublishedRoute>();
+      repo.pending!.complete(
+        PublishedRoute(
+          siteId: 'site',
+          modelVersionId: 'v',
+          nodes: const [
+            RouteNode('a', 'f', 'p', 0, 0),
+            RouteNode('turn', 'f', 'p', 5, 0),
+            RouteNode('b', 'f', 'p', 10, 0),
+          ],
+          legKinds: const ['CORRIDOR', 'DOORWAY'],
+        ),
+      );
+      final cubit = IndoorNavigationCubit(repo, scan, clock: () => now);
+      final spokenTurns = <RouteTurn>[];
+      final coordinator = NavigationArCoordinator(
+        cubit,
+        ar,
+        onTurn: spokenTurns.add,
+      );
+      addTearDown(() async {
+        coordinator.dispose();
+        await ar.incoming.close();
+        await cubit.close();
+        await scan.controller.close();
+      });
+      await cubit.start(target);
+      await cubit.acceptPosition(
+        IndoorPosition(
+          siteId: 'site',
+          floorId: 'f',
+          planVersionId: 'p',
+          modelVersionId: 'v',
+          nodeId: 'a',
+          x: 0,
+          y: 0,
+          reliable: true,
+          observedAt: now,
+          metersPerUnit: .2,
+        ),
+      );
+      await coordinator.open();
+      ar.incoming.add({'state': 'navigation_ready', 'reason': 'android_host'});
+      await Future<void>.delayed(Duration.zero);
+      final sent = ar.messages['ReceiveRoute']! as Map<String, Object>;
+      expect(sent.containsKey('confirmArrivalAtDoor'), isFalse);
+      final session = sent['sessionId'];
+      Future<void> report(
+        String state, {
+        String? node,
+        DateTime? at,
+        String? turn,
+      }) async {
+        ar.incoming.add({
+          'state': state,
+          'reason':
+              'sessionId=$session;activeNodeId=${node ?? ''};turn=${turn ?? ''}',
+          'timestampUtc': (at ?? now).toIso8601String(),
+        });
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      await report('route_accepted');
+      await report('normal');
+      await report('guidance', turn: 'left');
+      expect(spokenTurns, isEmpty);
+      await report('calibration_accepted');
+      expect(cubit.state.spatialReferenceReady, isTrue);
+      await report('arrived', node: 'b');
+      expect(cubit.state.arrived, isFalse);
+      for (var i = 0; i < 3; i++) {
+        now = now.add(const Duration(seconds: 2));
+        await cubit.acceptPosition(fix('b', at: now));
+      }
+      expect(cubit.state.progress!.nodeIndex, 0);
+      await report('segment_changed', node: 'b');
+      expect(cubit.state.progress!.nodeIndex, 1);
+      await report('limited');
+      await report('guidance', turn: 'left');
+      expect(spokenTurns, isEmpty);
+      await report('arrived', node: 'b');
+      expect(cubit.state.arrived, isFalse);
+      await report('normal');
+      await report('guidance', turn: 'right');
+      expect(spokenTurns, [RouteTurn.right]);
+      expect(cubit.state.mode, GuidanceMode.ar);
+      expect(cubit.state.progress!.nodeIndex, 1);
+      await report(
+        'arrived',
+        node: 'b',
+        at: now.subtract(const Duration(seconds: 3)),
+      );
+      expect(cubit.state.arrived, isFalse);
+      await report('arrived', node: 'b');
+      expect(cubit.state.arrived, isTrue);
     },
   );
 

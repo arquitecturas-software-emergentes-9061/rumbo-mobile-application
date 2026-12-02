@@ -101,6 +101,35 @@ class IndoorNavigationHttpRepository implements IndoorNavigationRepository {
   }
 
   @override
+  Future<Map<BeaconIdentifier, String>> beaconNames(String siteId) async {
+    final rows = await _request(
+      '/api/v1/sites/${Uri.encodeComponent(siteId)}/beacons',
+    );
+    if (rows is! List) return {};
+    final names = <BeaconIdentifier, String>{};
+    for (final row in rows.whereType<Map<String, dynamic>>()) {
+      final uuid = row['proximityUuid'];
+      final major = row['major'];
+      final minor = row['minor'];
+      final name = row['name'];
+      if (uuid is! String ||
+          major is! int ||
+          minor is! int ||
+          name is! String ||
+          name.trim().isEmpty) {
+        continue;
+      }
+      try {
+        names[BeaconIdentifier(uuid: uuid, major: major, minor: minor)] = name
+            .trim();
+      } on FormatException {
+        continue;
+      }
+    }
+    return names;
+  }
+
+  @override
   Future<IndoorPosition?> resolve(
     String siteId,
     List<FilteredBeacon> signals,

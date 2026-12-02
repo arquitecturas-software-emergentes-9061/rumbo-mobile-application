@@ -195,7 +195,11 @@ void main() {
     saved = StreamController<bool>.broadcast(sync: true);
     load = () async => true;
     way = route();
-    navigation = IndoorNavigationCubit(Repository(), Scan());
+    navigation = IndoorNavigationCubit(
+      Repository(),
+      Scan(),
+      clock: () => position().observedAt,
+    );
     voice = create();
     addTearDown(() async {
       await voice.close();
@@ -214,10 +218,7 @@ void main() {
       for (final (node, text) in [
         (1, 'Gira a la derecha.'),
         (2, 'Toma las escaleras hacia Segundo piso.'),
-        (
-          3,
-          'Llegaste a Segundo piso. Continúa por la ruta indicada.',
-        ),
+        (3, 'Llegaste a Segundo piso. Continúa por la ruta indicada.'),
         (4, 'Llegaste a Rayos X.'),
       ]) {
         await show(at(node));
@@ -366,15 +367,30 @@ void main() {
       await wait();
       expect(engine.spoken, isEmpty);
     });
+
+    test(
+      'pausing tracking drops a turn and lets it be detected again',
+      () async {
+        voice.onArTurn(RouteTurn.left);
+        voice.pauseArTurns();
+        await wait();
+        expect(engine.spoken, isEmpty);
+        voice.onArTurn(RouteTurn.left);
+        await wait();
+        expect(engine.spoken, ['Gira a la izquierda.']);
+      },
+    );
   });
 
   test('the coordinator passes the turn of Unity and keeps the HUD', () async {
     final turns = <RouteTurn>[];
+    var pauses = 0;
     final bridge = _ArBridge();
     final coordinator = NavigationArCoordinator(
       navigation,
       bridge,
       onTurn: turns.add,
+      onTrackingPaused: () => pauses++,
     );
     addTearDown(coordinator.dispose);
     await show(
@@ -388,6 +404,21 @@ void main() {
       ),
     );
     await coordinator.open();
+    bridge.controller.add({
+      'state': 'navigation_ready',
+      'reason': 'android_host',
+    });
+    await pumpEventQueue();
+    bridge.controller.add({
+      'state': 'route_accepted',
+      'reason': 'sessionId=s1-ar-1',
+    });
+    bridge.controller.add({'state': 'normal'});
+    bridge.controller.add({
+      'state': 'calibration_accepted',
+      'reason': 'sessionId=s1-ar-1',
+    });
+    await pumpEventQueue();
     for (final turn in ['left', 'right', 'around', 'straight', 'x']) {
       bridge.controller.add({
         'state': 'guidance',
@@ -402,6 +433,9 @@ void main() {
       RouteTurn.straight,
       RouteTurn.straight,
     ]);
+    bridge.controller.add({'state': 'limited'});
+    await pumpEventQueue();
+    expect(pauses, 1);
   });
 
   group('playback', () {
@@ -439,10 +473,7 @@ void main() {
       await show(at(0, quality: LocationQuality.signalLost));
       await show(at(1));
       engine.controller.add(SpeechEvent(replaced, SpeechResult.done));
-      expect(
-        engine.spoken.last,
-        'Se perdió tu ubicación. Detente un momento.',
-      );
+      expect(engine.spoken.last, 'Se perdió tu ubicación. Detente un momento.');
       engine.end();
       expect(engine.spoken.last, 'Gira a la derecha.');
     });
@@ -476,9 +507,7 @@ void main() {
     test('a new destination starts again', () async {
       await begin();
       way = route();
-      await show(
-        const IndoorNavigationState(sessionId: 's2', target: target),
-      );
+      await show(const IndoorNavigationState(sessionId: 's2', target: target));
       expect(engine.stops, 1);
       engine.spoken.clear();
       await show(at(0, session: 's2'));
@@ -544,9 +573,7 @@ void main() {
       load = () => slow.future;
       await begin();
       load = () async => false;
-      await show(
-        const IndoorNavigationState(sessionId: 's2', target: target),
-      );
+      await show(const IndoorNavigationState(sessionId: 's2', target: target));
       slow.complete(true);
       await pumpEventQueue();
       expect(voice.state.enabled, isFalse);
@@ -555,9 +582,7 @@ void main() {
     test('what was chosen lasts one trip', () async {
       await begin();
       voice.toggle();
-      await show(
-        const IndoorNavigationState(sessionId: 's2', target: target),
-      );
+      await show(const IndoorNavigationState(sessionId: 's2', target: target));
       expect(voice.state.enabled, isTrue);
     });
 
@@ -854,9 +879,7 @@ void main() {
     testWidgets('is hidden where there is no voice', (tester) async {
       await open(
         tester,
-        const VoiceGuidanceState(
-          availability: SpeechAvailability.unsupported,
-        ),
+        const VoiceGuidanceState(availability: SpeechAvailability.unsupported),
       );
       expect(find.byType(OutlinedButton), findsNothing);
     });

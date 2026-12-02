@@ -291,4 +291,61 @@ void main() {
     await exported;
     expect(repository.exportCalls, 1);
   });
+
+  test(
+    'discovery separates two iBeacons from other BLE advertisements',
+    () async {
+      final now = DateTime.now();
+      final discovered = bloc.stream.firstWhere(
+        (state) => state.status == 'discovering',
+      );
+      bloc.add(const BleDiscoveryRequested());
+      await discovered;
+      void announce(String mac, [String payload = '']) {
+        repository.controller.add(
+          BleObservationReceived(
+            BleObservation(
+              deviceId: mac,
+              rssi: -60,
+              observedAt: now,
+              manufacturerData: payload,
+            ),
+          ),
+        );
+      }
+
+      final finish = bloc.stream.firstWhere(
+        (state) => state.status == 'discoveryComplete',
+      );
+      announce('AA', '004C:02151111111111111111111111111111111100010001C5');
+      announce('AA');
+      announce('BB', '004C:02151111111111111111111111111111111100010002C5');
+      announce('CC', '004C:100100');
+      repository.controller.add(
+        const BleScanStatusChanged('discoveryComplete', ''),
+      );
+      final result = await finish;
+      expect(result.observations, hasLength(3));
+      expect(
+        result.observations
+            .where((entry) => entry.manufacturerData.startsWith('004C:0215'))
+            .map((entry) => entry.deviceId),
+        unorderedEquals(['AA', 'BB']),
+      );
+
+      final nextScan = bloc.stream.firstWhere(
+        (state) => state.status == 'discovering',
+      );
+      bloc.add(const BleDiscoveryRequested());
+      expect((await nextScan).observations, isEmpty);
+      final noBeacons = bloc.stream.firstWhere(
+        (state) => state.status == 'noBeacons',
+      );
+      announce('CC');
+      repository.controller.add(
+        const BleScanStatusChanged('discoveryComplete', ''),
+      );
+      expect((await noBeacons).observations.single.deviceId, 'CC');
+    },
+  );
 }
