@@ -76,7 +76,7 @@ class PublishedModelRepositoryImpl implements PublishedModelRepository {
       }
       if (response.statusCode == 304 &&
           cached != null &&
-          response.headers['etag'] == cached.etag) {
+          _strong(response.headers['etag']) == cached.etag) {
         return cached.model;
       }
       if (response.statusCode != 200) {
@@ -87,7 +87,7 @@ class PublishedModelRepositoryImpl implements PublishedModelRepository {
         throw const FormatException('Modelo inválido.');
       }
       final model = const PublishedModelMapper().decode(body, siteId);
-      final etag = response.headers['etag'];
+      final etag = _strong(response.headers['etag']);
       if (etag != '"map-${model.versionId}"') {
         throw const FormatException('La versión y su ETag no coinciden.');
       }
@@ -103,6 +103,11 @@ class PublishedModelRepositoryImpl implements PublishedModelRepository {
       );
     }
   }
+
+  /// Proxies in front of the API (Cloudflare on Render) mark the ETag as weak
+  /// (`W/"map-…"`) when they compress the response; the version is the same.
+  static String? _strong(String? etag) =>
+      etag != null && etag.startsWith('W/') ? etag.substring(2) : etag;
 
   String _error(int status) => switch (status) {
     401 => 'Inicia sesión para consultar el mapa publicado.',
