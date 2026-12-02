@@ -103,6 +103,31 @@ void main() {
       },
     );
   }
+  test('accepts the weak ETag a compressing proxy returns', () async {
+    var calls = 0;
+    final repository = PublishedModelRepositoryImpl(
+      MockClient((request) async {
+        calls++;
+        if (calls == 1) {
+          return http.Response(
+            jsonEncode(publishedJson()),
+            200,
+            headers: {
+              'etag': 'W/"map-v1"',
+              'content-type': 'application/json; charset=utf-8',
+            },
+          );
+        }
+        expect(request.headers['If-None-Match'], '"map-v1"');
+        return http.Response('', 304, headers: {'etag': 'W/"map-v1"'});
+      }),
+      ApiConfiguration(baseUrl: Uri.parse('https://example.test')),
+    );
+    final first = await repository.synchronize('site');
+    expect(first.versionId, 'v1');
+    expect(await repository.synchronize('site'), same(first));
+  });
+
   test('rejects missing or mismatched ETag and unsolicited 304', () async {
     for (final reply in [
       http.Response(jsonEncode(publishedJson()), 200),
