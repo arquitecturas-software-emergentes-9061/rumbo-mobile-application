@@ -112,12 +112,12 @@ internal class RumboArHud(
     fun onArState(state: String, reason: String) {
         when (state) {
             "guidance" -> {
-                val angle = reason.split(';').firstOrNull { it.startsWith("angle=") }
+                val fields = reason.split(';')
+                val angle = fields.firstOrNull { it.startsWith("angle=") }
                     ?.substringAfter('=')?.toIntOrNull()
-                if (angle != null && angle in -180..180) {
-                    direction.rotation = angle.toFloat()
-                    hasDirection = true
-                }
+                // Older Unity exports still rely on this native fallback.
+                hasDirection = "guideOwner=unity" !in fields && angle != null && angle in -180..180
+                if (hasDirection && angle != null) direction.rotation = angle.toFloat()
             }
             "guide_in_view" -> worldGuideInView = reason.substringAfterLast(';') == "in_view"
             "door_confirmation_ready" -> {

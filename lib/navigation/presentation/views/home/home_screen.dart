@@ -48,18 +48,15 @@ class HomeScreen extends StatelessWidget {
             ],
           ),
         ),
-        if ((kDebugMode || showSurveyTools) &&
+        if (showSurveyTools &&
             !kIsWeb &&
             defaultTargetPlatform == TargetPlatform.android)
-          ExpansionTile(
-            title: const Text('Herramientas de diagnóstico'),
-            children: [
-              ListTile(
-                onTap: () => context.push('/developer/ble'),
-                leading: const Icon(Icons.bluetooth_searching),
-                title: const Text('Diagnóstico BLE'),
-              ),
-            ],
+          ListTile(
+            onTap: () => context.push('/developer/ble'),
+            leading: const Icon(Icons.sensors),
+            title: const Text('Calibrar ubicación'),
+            subtitle: const Text('Mide la señal de las balizas registradas'),
+            trailing: const Icon(Icons.chevron_right),
           ),
       ],
     );

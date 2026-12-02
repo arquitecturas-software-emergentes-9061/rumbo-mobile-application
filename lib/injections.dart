@@ -1,5 +1,6 @@
 import 'package:get_it/get_it.dart';
 import 'navigation/application/indoor_navigation_cubit.dart';
+import 'navigation/infrastructure/repositories/secure_navigation_checkpoint_store.dart';
 import 'navigation/application/voice_guidance_service.dart';
 import 'navigation/domain/repositories/indoor_navigation_repository.dart';
 import 'navigation/domain/repositories/speech_engine.dart';
@@ -147,6 +148,9 @@ Future<void> setupDependencies() async {
       AndroidNavigationScanService(
         serviceLocator<BlePlatformDataProvider>(),
         serviceLocator<BlePermissionService>(),
+      ),
+      checkpoints: SecureNavigationCheckpointStore(
+        serviceLocator<FlutterSecureStorage>(),
       ),
     );
     serviceLocator<NavigationSessionRecorder>().attach(navigation);

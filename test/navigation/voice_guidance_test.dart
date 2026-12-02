@@ -828,7 +828,7 @@ void main() {
       );
     }
 
-    testWidgets('mutes and resumes', (tester) async {
+    testWidgets('route panel leaves voice settings in Profile', (tester) async {
       await open(
         tester,
         const VoiceGuidanceState(
@@ -836,16 +836,15 @@ void main() {
           availability: SpeechAvailability.ready,
         ),
       );
-      await tester.tap(find.text('Silenciar voz'));
-      await tester.pump();
-      expect(find.text('Activar voz'), findsOneWidget);
-      expect(voice.state.enabled, isFalse);
+      expect(find.text('Silenciar voz'), findsNothing);
+      expect(find.text('Activar voz'), findsNothing);
+      expect(voice.state.enabled, isTrue);
     });
 
     testWidgets('explains a preference that could not be read', (tester) async {
       await open(tester, const VoiceGuidanceState(preferenceFailed: true));
       expect(find.textContaining('No se pudo leer'), findsOneWidget);
-      expect(find.text('Activar voz'), findsOneWidget);
+      expect(find.text('Activar voz'), findsNothing);
     });
 
     for (final (availability, text) in [

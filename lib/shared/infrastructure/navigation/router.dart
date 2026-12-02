@@ -35,6 +35,18 @@ import 'package:rumbo_mobile_application/shared/presentation/widgets/rumbo_shell
 GoRouter buildRouter(SessionFacade session) {
   PublishedSite? selectedSite;
 
+  Future<bool> restoreNavigation(String owner) async {
+    if (!serviceLocator.isRegistered<IndoorNavigationCubit>()) return false;
+    final target = await serviceLocator<IndoorNavigationCubit>().restoreFor(
+      owner,
+    );
+    if (target == null) return false;
+    if (selectedSite?.id != target.siteId) {
+      selectedSite = PublishedSite(id: target.siteId, name: 'Sede de la ruta');
+    }
+    return true;
+  }
+
   Future<List<VisitorSite>> loadVisitorSites() async {
     final uri = serviceLocator<ApiConfiguration>().baseUrl.resolve(
       '/api/v1/visitor-sites',
@@ -109,13 +121,19 @@ GoRouter buildRouter(SessionFacade session) {
           (path.startsWith('/search') || path == '/planning/maps')) {
         return '/choose-site';
       }
+      if (path == '/developer/ble' && !session.isClinicAdmin) return '/home';
       if (state is Authenticated) {
-        if (path == '/developer/ble' && !kDebugMode && !session.isClinicAdmin) {
-          return '/home';
-        }
         if (['/session', '/welcome', '/sign-in', '/sign-up'].contains(path)) {
-          selectedSite = null;
-          return '/home';
+          final owner = session.userId;
+          if (owner == null) return '/home';
+          return restoreNavigation('account.$owner').then((restored) {
+            if (session.state is! Authenticated || session.userId != owner) {
+              return '/session';
+            }
+            if (restored) return '/route';
+            selectedSite = null;
+            return '/home';
+          });
         }
       }
       final destination = route.extra;
@@ -174,7 +192,7 @@ GoRouter buildRouter(SessionFacade session) {
             create: (_) =>
                 serviceLocator<BleDiagnosticsBloc>()
                   ..add(const BleDiagnosticsStarted()),
-            child: BleDiagnosticsScreen(canSaveSurvey: session.isClinicAdmin),
+            child: const BleDiagnosticsScreen(),
           ),
         ),
       GoRoute(
@@ -199,9 +217,12 @@ GoRouter buildRouter(SessionFacade session) {
       GoRoute(
         path: '/welcome',
         builder: (context, _) => WelcomeScreen(
-          onGuest: () {
+          onGuest: () async {
             session.continueAsGuest();
-            context.go('/choose-site');
+            final restored = await restoreNavigation('guest');
+            if (context.mounted) {
+              context.go(restored ? '/route' : '/choose-site');
+            }
           },
         ),
       ),

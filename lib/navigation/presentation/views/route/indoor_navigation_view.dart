@@ -300,11 +300,8 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
                   : () => context.go('/search'),
             ),
           ],
-          if (widget.voice case final voice?
-              when state.sessionId.isNotEmpty) ...[
-            const SizedBox(height: 8),
+          if (widget.voice case final voice? when state.sessionId.isNotEmpty)
             VoiceGuidancePanel(voice: voice),
-          ],
           if (state.routeInvalid && !state.recalculating)
             const Card(
               child: Padding(
@@ -340,18 +337,16 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
               },
             ),
           if (state.route != null) ...[
-            if (state.routeInvalid)
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text(
-                    'Ruta suspendida. Espera una nueva ruta válida antes de continuar.',
-                  ),
-                ),
-              ),
             _mapSection(state),
             const SizedBox(height: 8),
-            LinearProgressIndicator(value: state.progress?.fraction ?? 0),
+            LinearProgressIndicator(
+              value: state.progress?.fraction ?? 0,
+              semanticsLabel: 'Progreso del recorrido',
+            ),
+            if (state.progress case final progress?)
+              Text(
+                '${(progress.fraction * 100).round()} % del recorrido completado',
+              ),
             if (meters != null && meters > 0)
               Text('${meters.ceil()} m restantes según la ruta'),
             if (_ar.isSupportedPlatform)
@@ -379,20 +374,18 @@ class _IndoorNavigationViewState extends State<IndoorNavigationView> {
                       : 'Confirmar ubicación en el plano',
                 ),
               ),
-            TextButton(
-              onPressed: () async {
-                await widget.navigation.relocate();
-              },
-              child: const Text('Volver a localizar'),
-            ),
-            OutlinedButton(
-              onPressed:
-                  state.quality == LocationQuality.located &&
-                      !state.recalculating
-                  ? () => widget.navigation.recalculate(retry: true)
-                  : null,
-              child: const Text('Reintentar ruta'),
-            ),
+            if (!state.canGuide && state.quality != LocationQuality.searching)
+              TextButton(
+                onPressed: widget.navigation.relocate,
+                child: const Text('Volver a localizar'),
+              ),
+            if (state.routeInvalid &&
+                state.quality == LocationQuality.located &&
+                !state.recalculating)
+              OutlinedButton(
+                onPressed: () => widget.navigation.recalculate(retry: true),
+                child: const Text('Reintentar ruta'),
+              ),
             TextButton(
               onPressed: () => widget.navigation.stop(),
               child: const Text('Finalizar recorrido'),
