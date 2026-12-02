@@ -136,6 +136,31 @@ class ArTransport extends ArPlatformBridge {
 
 void main() {
   test(
+    'guest mobility preferences are sent to the route calculation',
+    () async {
+      final scan = Scan();
+      final repo = Repository();
+      final cubit = IndoorNavigationCubit(
+        repo,
+        scan,
+        clock: () => time,
+        guestPreferences: () async =>
+            const MobilityPreferences(accessibleOnly: true, avoidStairs: true),
+      );
+      await cubit.start(
+        const NavigationTarget(siteId: 'site', nodeId: 'b', name: 'Consulta'),
+      );
+      await cubit.acceptPosition(fix('a'));
+      expect(repo.receivedTarget?.preferences.query, {
+        'accessibleOnly': 'true',
+        'avoidStairs': 'true',
+        'prioritizeElevators': 'false',
+      });
+      await cubit.close();
+      await scan.controller.close();
+    },
+  );
+  test(
     'route reopens at the saved segment without trusting an old AR reference',
     () async {
       final checkpoints = SecureNavigationCheckpointStore(MemoryStorage());

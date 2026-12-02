@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../injections.dart';
 import '../../../../iam/presentation/session_cubit.dart';
@@ -9,10 +10,40 @@ import 'profile_preferences_panel.dart';
 import 'profile_photo.dart';
 
 class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key});
+  const ProfileScreen({this.guest = false, super.key});
+
+  final bool guest;
 
   @override
   Widget build(BuildContext context) {
+    if (guest) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Perfil y preferencias')),
+        body: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            Text(
+              'Modo invitado',
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Tus preferencias se guardan en este teléfono y se aplican cuando navegas como invitado.',
+            ),
+            const SizedBox(height: 24),
+            ProfilePreferencesPanel(
+              repository: serviceLocator(),
+              showSetupPrompt: false,
+            ),
+            const SizedBox(height: 24),
+            OutlinedButton(
+              onPressed: () => context.push('/sign-in'),
+              child: const Text('Iniciar sesión'),
+            ),
+          ],
+        ),
+      );
+    }
     return BlocProvider(
       create: (_) => ProfileCubit(serviceLocator())..load(),
       child: Scaffold(
@@ -64,11 +95,10 @@ class ProfileScreen extends StatelessWidget {
                   if (profile.phoneNumber != null)
                     Text(profile.phoneNumber!, textAlign: TextAlign.center),
                 ],
-                if (profile != null)
-                  ProfilePreferencesPanel(
-                    repository: serviceLocator(),
-                    onConfigured: session.markProfileConfigured,
-                  ),
+                ProfilePreferencesPanel(
+                  repository: serviceLocator(),
+                  onConfigured: session.markProfileConfigured,
+                ),
                 const SizedBox(height: 24),
                 OutlinedButton(
                   onPressed: () async {

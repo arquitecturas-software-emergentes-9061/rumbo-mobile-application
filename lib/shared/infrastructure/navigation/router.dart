@@ -111,9 +111,7 @@ GoRouter buildRouter(SessionFacade session) {
             : '/welcome';
       }
       if (state is GuestSession &&
-          (path == '/profile' ||
-              path == '/notifications' ||
-              path.startsWith('/feedback/'))) {
+          (path == '/notifications' || path.startsWith('/feedback/'))) {
         return '/sign-in';
       }
       if ((state is GuestSession || state is Authenticated) &&
@@ -263,6 +261,7 @@ GoRouter buildRouter(SessionFacade session) {
                 builder: (context, state) => SearchScreen(
                   key: ValueKey(selectedSite?.id),
                   siteId: selectedSite?.id,
+                  siteName: selectedSite?.name,
                 ),
                 routes: [
                   GoRoute(
@@ -285,6 +284,7 @@ GoRouter buildRouter(SessionFacade session) {
                   destination: state.extra is Destination
                       ? state.extra as Destination
                       : null,
+                  guest: session.state is GuestSession,
                 ),
               ),
             ],
@@ -301,7 +301,8 @@ GoRouter buildRouter(SessionFacade session) {
             routes: [
               GoRoute(
                 path: '/profile',
-                builder: (context, state) => const ProfileScreen(),
+                builder: (context, state) =>
+                    ProfileScreen(guest: session.state is GuestSession),
               ),
             ],
           ),
