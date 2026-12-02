@@ -32,11 +32,15 @@ class PublishedModelSyncCubit extends Cubit<ModelSyncState> {
   final _versions = <String, String>{};
   int _request = 0;
 
-  Future<void> loadSites() async {
+  PublishedSite? _scopedSite;
+
+  Future<void> loadSites({PublishedSite? site}) async {
+    _scopedSite = site ?? _scopedSite;
     final request = ++_request;
     emit(ModelSyncState(phase: ModelSyncPhase.loadingSites));
     try {
-      final sites = await service.listSites();
+      final selected = _scopedSite;
+      final sites = selected == null ? await service.listSites() : [selected];
       if (!_current(request)) return;
       _sites = sites;
       if (sites.isEmpty) {

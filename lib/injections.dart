@@ -141,20 +141,18 @@ Future<void> setupDependencies() async {
       serviceLocator<ApiConfiguration>(),
     ),
   );
-  serviceLocator.registerLazySingleton<IndoorNavigationCubit>(
-    () {
-      final navigation = IndoorNavigationCubit(
-        serviceLocator<IndoorNavigationRepository>(),
-        AndroidNavigationScanService(
-          serviceLocator<BlePlatformDataProvider>(),
-          serviceLocator<BlePermissionService>(),
-        ),
-      );
-      serviceLocator<NavigationSessionRecorder>().attach(navigation);
-      serviceLocator<VoiceGuidanceService>().attach(navigation);
-      return navigation;
-    },
-  );
+  serviceLocator.registerLazySingleton<IndoorNavigationCubit>(() {
+    final navigation = IndoorNavigationCubit(
+      serviceLocator<IndoorNavigationRepository>(),
+      AndroidNavigationScanService(
+        serviceLocator<BlePlatformDataProvider>(),
+        serviceLocator<BlePermissionService>(),
+      ),
+    );
+    serviceLocator<NavigationSessionRecorder>().attach(navigation);
+    serviceLocator<VoiceGuidanceService>().attach(navigation);
+    return navigation;
+  });
   serviceLocator.registerLazySingleton<SpeechEngine>(AndroidSpeechEngine.new);
   serviceLocator.registerLazySingleton<ScreenReader>(AndroidScreenReader.new);
   serviceLocator.registerLazySingleton<VoiceGuidanceService>(() {
@@ -162,7 +160,10 @@ Future<void> setupDependencies() async {
     return VoiceGuidanceService(
       serviceLocator<SpeechEngine>(),
       serviceLocator<ScreenReader>(),
-      loadPreference: () async => (await profiles.preferences()).voiceGuidance,
+      loadPreference: () async =>
+          serviceLocator<SessionFacade>().state is GuestSession
+          ? false
+          : (await profiles.preferences()).voiceGuidance,
       preferenceChanges: profiles.savedPreferences.map(
         (preferences) => preferences.voiceGuidance,
       ),
