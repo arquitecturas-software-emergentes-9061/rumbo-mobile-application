@@ -24,7 +24,9 @@ class AuthorizedClient extends http.BaseClient {
     }
 
     final response = await attempt();
-    if (response.statusCode != 401) return response;
+    if (response.statusCode != 401 || session.state is GuestSession) {
+      return response;
+    }
     await response.stream.drain<void>();
     if (!await session.refresh()) {
       throw const SessionFailure('Tu sesión expiró. Inicia sesión de nuevo.');

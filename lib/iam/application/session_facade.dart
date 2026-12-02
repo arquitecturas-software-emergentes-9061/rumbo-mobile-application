@@ -15,6 +15,10 @@ class Unauthenticated extends SessionState {
   final bool firstVisit;
 }
 
+class GuestSession extends SessionState {
+  const GuestSession();
+}
+
 class SessionExpired extends SessionState {
   const SessionExpired(this.email);
   final String email;
@@ -42,6 +46,11 @@ class SessionFacade extends ChangeNotifier {
   void _set(SessionState value) {
     state = value;
     notifyListeners();
+  }
+
+  void continueAsGuest() {
+    _session = null;
+    _set(const GuestSession());
   }
 
   void markProfileConfigured() {

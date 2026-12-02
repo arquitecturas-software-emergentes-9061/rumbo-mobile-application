@@ -4,7 +4,8 @@ import '../application/session_facade.dart';
 import '../domain/session.dart';
 
 class WelcomeScreen extends StatelessWidget {
-  const WelcomeScreen({super.key});
+  const WelcomeScreen({this.onGuest, super.key});
+  final VoidCallback? onGuest;
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
@@ -33,6 +34,10 @@ class WelcomeScreen extends StatelessWidget {
               OutlinedButton(
                 onPressed: () => context.go('/sign-up'),
                 child: const Text('Crear cuenta'),
+              ),
+              TextButton(
+                onPressed: onGuest,
+                child: const Text('Continuar como invitado'),
               ),
               const SizedBox(height: 24),
               const Text('EN / ES', semanticsLabel: 'Idioma actual: español'),

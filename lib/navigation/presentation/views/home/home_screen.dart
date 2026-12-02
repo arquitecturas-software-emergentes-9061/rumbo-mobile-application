@@ -4,21 +4,31 @@ import 'package:go_router/go_router.dart';
 import 'package:rumbo_mobile_application/shared/presentation/widgets/foundation_page.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({this.showSurveyTools = false, super.key});
+  const HomeScreen({this.showSurveyTools = false, this.siteName, super.key});
+
+  final String? siteName;
 
   final bool showSurveyTools;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return ListView(
       children: [
-        const Expanded(
-          child: FoundationPage(
-            title: 'Bienvenido a Rumbo',
-            description:
-                'Elige a dónde quieres ir y sigue la ruta en el mapa o con la cámara.',
-            icon: Icons.navigation_outlined,
+        SafeArea(
+          bottom: false,
+          child: ListTile(
+            leading: const Icon(Icons.location_on_outlined),
+            title: Text(siteName ?? 'Elige dónde vas a navegar'),
+            trailing: const Icon(Icons.chevron_right),
+            subtitle: siteName == null ? null : const Text('Cambiar sede'),
+            onTap: () => context.push('/choose-site'),
           ),
+        ),
+        const FoundationPage(
+          title: 'Bienvenido a Rumbo',
+          description:
+              'Elige a dónde quieres ir y sigue la ruta en el mapa o con la cámara.',
+          icon: Icons.navigation_outlined,
         ),
         Padding(
           padding: const EdgeInsets.all(16),

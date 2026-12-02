@@ -7,10 +7,12 @@ import 'published_model_sync_cubit.dart';
 import 'published_plan_image.dart';
 
 class PublishedModelsScreen extends StatelessWidget {
-  const PublishedModelsScreen({super.key});
+  const PublishedModelsScreen({this.site, super.key});
+  final PublishedSite? site;
   @override
   Widget build(BuildContext context) => BlocProvider(
-    create: (_) => serviceLocator<PublishedModelSyncCubit>()..loadSites(),
+    create: (_) =>
+        serviceLocator<PublishedModelSyncCubit>()..loadSites(site: site),
     child: const _PublishedModelsView(),
   );
 }
