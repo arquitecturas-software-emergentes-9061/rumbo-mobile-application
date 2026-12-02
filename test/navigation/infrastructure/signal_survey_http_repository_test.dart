@@ -10,6 +10,32 @@ import 'package:rumbo_mobile_application/shared/infrastructure/config/api_config
 
 void main() {
   test(
+    'calibration progress counts distinct active points in the current map',
+    () async {
+      final repository = SignalSurveyHttpRepository(
+        MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(
+            request.url.path,
+            '/api/v1/navigation/sites/site/signal-surveys',
+          );
+          return http.Response(
+            jsonEncode([
+              {'active': true, 'modelVersionId': 'current', 'nodeId': 'a'},
+              {'active': true, 'modelVersionId': 'current', 'nodeId': 'a'},
+              {'active': true, 'modelVersionId': 'current', 'nodeId': 'b'},
+              {'active': false, 'modelVersionId': 'current', 'nodeId': 'c'},
+              {'active': true, 'modelVersionId': 'previous', 'nodeId': 'd'},
+            ]),
+            200,
+          );
+        }),
+        ApiConfiguration(baseUrl: Uri.parse('http://localhost:8080')),
+      );
+      expect(await repository.measuredNodes('site', 'current'), {'a', 'b'});
+    },
+  );
+  test(
     'sends the selected published node and filtered signal statistics',
     () async {
       final now = DateTime.utc(2026, 11, 30);

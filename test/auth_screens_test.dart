@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -38,6 +39,27 @@ void main() {
     expect(find.widgetWithText(OutlinedButton, 'Crear cuenta'), findsOneWidget);
   });
 
+  testWidgets('guest cannot open BLE calibration even through its path', (
+    tester,
+  ) async {
+    addTearDown(serviceLocator.reset);
+    await setupDependencies();
+    serviceLocator.allowReassignment = true;
+    final session = facade(
+      MemoryStorage(),
+      MockClient((_) async => http.Response('{}', 503)),
+    );
+    serviceLocator.registerSingleton<SessionFacade>(session);
+    session.continueAsGuest();
+    final router = buildRouter(session);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    router.go('/developer/ble');
+    await tester.pumpAndSettle();
+    expect(router.state.uri.path, '/home');
+    expect(find.text('Calibrar ubicación'), findsNothing);
+  });
+
   testWidgets('sign-in opens Home before route preferences are configured', (
     tester,
   ) async {
@@ -51,7 +73,9 @@ void main() {
         _ => http.Response('{}', 503),
       },
     );
-    final session = facade(MemoryStorage(), client);
+    final memory = MemoryStorage();
+    final session = facade(memory, client);
+    serviceLocator.registerSingleton<FlutterSecureStorage>(memory);
     serviceLocator.registerSingleton<SessionFacade>(session);
     serviceLocator.registerSingleton<http.Client>(client);
     await session.restore();
@@ -69,6 +93,10 @@ void main() {
     expect(router.state.uri.path, '/home');
     expect(find.byType(HomeScreen), findsOneWidget);
     expect((session.state as Authenticated).profileConfigured, isFalse);
+    router.go('/developer/ble');
+    await tester.pumpAndSettle();
+    expect(router.state.uri.path, '/home');
+    expect(find.text('Calibrar ubicación'), findsNothing);
   });
   testWidgets(
     'sign in validates empty and malformed email, then shows credentials error',
