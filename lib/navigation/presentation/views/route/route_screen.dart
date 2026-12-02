@@ -12,8 +12,9 @@ import '../../../domain/entities/destination.dart';
 import '../../../../shared/presentation/utils/ui/theme.dart';
 
 class RouteScreen extends StatelessWidget {
-  const RouteScreen({this.destination, super.key});
+  const RouteScreen({this.destination, this.guest = false, super.key});
   final Destination? destination;
+  final bool guest;
   @override
   Widget build(BuildContext context) => Theme(
     data: RumboTheme.light,
@@ -26,15 +27,17 @@ class RouteScreen extends StatelessWidget {
           destination: destination,
           siteMaps: serviceLocator<SiteMapRepository>(),
           voice: serviceLocator<VoiceGuidanceService>(),
-          feedback: (state) => RouteFeedbackPanel(
-            navigation: state,
-            recorder: serviceLocator<NavigationSessionRecorder>(),
-            outbox: serviceLocator<FeedbackOutbox>(),
-            onRate: (session) =>
-                context.push('/feedback/rating', extra: session),
-            onReport: (incident) =>
-                context.push('/feedback/incident', extra: incident),
-          ),
+          feedback: guest
+              ? null
+              : (state) => RouteFeedbackPanel(
+                  navigation: state,
+                  recorder: serviceLocator<NavigationSessionRecorder>(),
+                  outbox: serviceLocator<FeedbackOutbox>(),
+                  onRate: (session) =>
+                      context.push('/feedback/rating', extra: session),
+                  onReport: (incident) =>
+                      context.push('/feedback/incident', extra: incident),
+                ),
         ),
       ),
     ),

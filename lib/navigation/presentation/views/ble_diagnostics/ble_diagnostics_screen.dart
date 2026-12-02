@@ -28,9 +28,7 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
   final _location = TextEditingController();
   final _condition = TextEditingController();
   final _serviceUuids = TextEditingController();
-  final _advertiserUuid = TextEditingController(
-    text: 'e2c56db5-dffb-48d2-b060-d0f5a71096e0',
-  );
+  final _advertiserUuid = TextEditingController();
   final Set<String> _selectedAddresses = {};
   String _beaconUuid = '';
   bool _showOtherDevices = false;
@@ -283,9 +281,11 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
         '1. Verifica la sede y sus balizas',
         style: Theme.of(context).textTheme.titleMedium,
       ),
+      const SizedBox(height: 8),
       const Text(
-        'Registra y ubica las balizas en Web. Aquí guardas cómo se recibe su señal en distintos puntos del plano para que Rumbo pueda localizar al paciente.',
+        'Primero registra las balizas en Web. Después usa este teléfono para medir su señal desde puntos conocidos del plano.',
       ),
+      const SizedBox(height: 8),
       DropdownButton<String>(
         value: _siteId,
         isExpanded: true,
@@ -319,7 +319,7 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const Text(
-          'Párate en el punto elegido. Deja las balizas fijas y el teléfono quieto durante la captura.',
+          'Párate en el punto que selecciones, busca al menos dos balizas de la sede y deja quieto el teléfono mientras mide.',
         ),
         DropdownButton<String>(
           value: _floorId,
@@ -377,7 +377,7 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
           FilledButton.icon(
             onPressed: locked ? null : () => _startCapture(forSurvey: true),
             icon: const Icon(Icons.sensors),
-            label: const Text('Medir señal en este punto'),
+            label: const Text('Empezar a medir'),
           ),
         if (_nodeId != null && _captureTarget == null && state.status != 'idle')
           Text(
@@ -389,7 +389,7 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                 ? null
                 : () => _bloc.add(const BleScanStopRequested()),
             icon: const Icon(Icons.stop),
-            label: const Text('Detener medición'),
+            label: const Text('Terminar y revisar'),
           ),
         if (state.message.isNotEmpty && _nodeId != null) Text(state.message),
         if (state.status == 'permissionsDenied')
@@ -423,11 +423,11 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
       if (_model != null && _inventory.length >= 2) ...[
         const SizedBox(height: 16),
         Text(
-          '3. Comprueba la ubicación',
+          '3. Prueba la ubicación automática',
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const Text(
-          'Mide al menos dos puntos distintos. Luego inicia una ruta desde un punto medido y espera la detección automática.',
+          'Cuando guardes dos puntos distintos, inicia una ruta desde uno de ellos. Verifica que aparezca «Ubicación detectada».',
         ),
       ],
       const Divider(height: 28),
@@ -446,13 +446,20 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
         if (mounted) {
           setState(() {
             _advertisingReference = false;
-            _advertiserMessage = 'Anuncio de referencia detenido.';
+            _advertiserMessage =
+                'Este teléfono dejó de emitir la señal de prueba.';
           });
         }
       } else {
-        final started = await _bloc.startReferenceAdvertiser(
-          _advertiserUuid.text.trim(),
-        );
+        final uuid = _advertiserUuid.text.trim();
+        if (!RegExp(
+          r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',
+        ).hasMatch(uuid)) {
+          throw const FormatException(
+            'Escribe el UUID completo de la baliza de prueba.',
+          );
+        }
+        final started = await _bloc.startReferenceAdvertiser(uuid);
         if (!started) {
           throw StateError(
             'Concede el permiso Dispositivos cercanos en Android 12 o posterior.',
@@ -462,14 +469,19 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
           setState(() {
             _advertisingReference = true;
             _advertiserMessage =
-                'Emitiendo iBeacon UUID/1/1. Descúbrelo y selecciona su dirección en el receptor.';
+                'Señal de prueba activa. En el otro teléfono busca el UUID configurado, Major 1 y Minor 1.';
           });
         }
       }
     } catch (error) {
       if (mounted) {
         setState(() {
-          _advertiserMessage = error.toString();
+          _advertiserMessage = switch (error) {
+            FormatException() => error.message,
+            StateError() => error.message,
+            _ =>
+              'No pudimos emitir la señal. Comprueba el Bluetooth y los permisos de dispositivos cercanos.',
+          };
         });
       }
     } finally {
@@ -518,56 +530,13 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                 ..._surveyControls(state),
                 ExpansionTile(
                   tilePadding: EdgeInsets.zero,
-                  title: const Text('Diagnóstico BLE avanzado'),
+                  title: const Text('Herramientas de diagnóstico BLE'),
                   subtitle: const Text(
                     'Identificar balizas, revisar lecturas y exportar CSV',
                   ),
                   children: [
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Emisor BLE de referencia',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 4),
-                            const Text(
-                              'Modo de prueba Android. Anuncia iBeacon UUID/1/1 por radio; mide RSSI desde otro teléfono.',
-                            ),
-                            const SizedBox(height: 8),
-                            TextField(
-                              controller: _advertiserUuid,
-                              enabled:
-                                  !_advertisingReference && !_advertiserBusy,
-                              decoration: const InputDecoration(
-                                labelText: 'UUID de baliza iBeacon',
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            OutlinedButton.icon(
-                              onPressed: _advertiserBusy
-                                  ? null
-                                  : _toggleReferenceAdvertiser,
-                              icon: Icon(
-                                _advertisingReference
-                                    ? Icons.stop
-                                    : Icons.bluetooth,
-                              ),
-                              label: Text(
-                                _advertisingReference
-                                    ? 'Detener emisión'
-                                    : 'Emitir referencia BLE',
-                              ),
-                            ),
-                            if (_advertiserMessage.isNotEmpty)
-                              SelectableText(_advertiserMessage),
-                          ],
-                        ),
-                      ),
+                    const Text(
+                      'Busca balizas cercanas para verificar qué señal recibe este teléfono. Si necesitas compartir lecturas, regístralas y exporta el CSV.',
                     ),
                     const SizedBox(height: 16),
                     TextField(
@@ -616,7 +585,7 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                               ? null
                               : () => _startCapture(),
                           icon: const Icon(Icons.fiber_manual_record),
-                          label: const Text('Capturar RSSI'),
+                          label: const Text('Registrar lecturas para CSV'),
                         ),
                         if (state.isActive)
                           OutlinedButton.icon(
@@ -641,7 +610,7 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                         ),
                       ),
                     const SizedBox(height: 8),
-                    Text('Mediciones guardadas: ${state.savedCount}'),
+                    Text('Lecturas registradas para CSV: ${state.savedCount}'),
                     if (state.filePath.isNotEmpty)
                       SelectableText('CSV privado: ${state.filePath}'),
                     if (state.savedCount > 0)
@@ -679,7 +648,7 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const Text(
-                      'Usa el UUID y el Minor para reconocer cada baliza.',
+                      'Compara UUID, Major y Minor con la etiqueta o la configuración de la baliza.',
                     ),
                     if (beacons.isEmpty)
                       Padding(
@@ -767,6 +736,63 @@ class _BleDiagnosticsScreenState extends State<BleDiagnosticsScreen>
                         ),
                       );
                     }),
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: const Text('Simular una baliza con este teléfono'),
+                      subtitle: Text(
+                        _advertisingReference
+                            ? 'Señal de prueba activa'
+                            : 'Prueba técnica con dos teléfonos',
+                      ),
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 4, 0, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Este teléfono enviará una señal iBeacon con el UUID que escribas, Major 1 y Minor 1. Usa otro teléfono para buscarla. Si ya tienes balizas emitiendo, puedes medirlas directamente desde Calibrar ubicación.',
+                              ),
+                              const SizedBox(height: 8),
+                              TextField(
+                                controller: _advertiserUuid,
+                                enabled:
+                                    !_advertisingReference && !_advertiserBusy,
+                                decoration: const InputDecoration(
+                                  labelText: 'UUID de la baliza de prueba',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              OutlinedButton.icon(
+                                onPressed:
+                                    _advertiserBusy ||
+                                        (state.isActive &&
+                                            !_advertisingReference)
+                                    ? null
+                                    : _toggleReferenceAdvertiser,
+                                icon: Icon(
+                                  _advertisingReference
+                                      ? Icons.stop
+                                      : Icons.bluetooth,
+                                ),
+                                label: Text(
+                                  _advertisingReference
+                                      ? 'Detener señal de prueba'
+                                      : 'Emitir señal de prueba',
+                                ),
+                              ),
+                              if (_advertiserMessage.isNotEmpty)
+                                Semantics(
+                                  liveRegion: true,
+                                  child: Text(_advertiserMessage),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ],

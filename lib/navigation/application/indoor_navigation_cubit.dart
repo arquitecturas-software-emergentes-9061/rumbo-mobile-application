@@ -92,6 +92,7 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
     this.cooldown = const Duration(seconds: 15),
     this.fixLifetime = const Duration(seconds: 12),
     this.checkpoints,
+    this.guestPreferences,
   }) : filter = filter ?? RssiWindowService(window: const Duration(seconds: 5)),
        deviation = deviation ?? DeviationService(),
        clock = clock ?? DateTime.now,
@@ -103,6 +104,7 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
   final DateTime Function() clock;
   final Duration cooldown, fixLifetime;
   final NavigationCheckpointStore? checkpoints;
+  final Future<MobilityPreferences?> Function()? guestPreferences;
   String? _checkpointOwner;
   Future<void>? _checkpointWrite;
   final _tracker = RouteTrackingService();
@@ -207,6 +209,26 @@ class IndoorNavigationCubit extends Cubit<IndoorNavigationState> {
     }
     _starting = true;
     final generation = ++_generation;
+    final preferenceSource = guestPreferences;
+    if (preferenceSource != null) {
+      try {
+        final preference = await preferenceSource();
+        if (preference != null) {
+          target = NavigationTarget(
+            siteId: target.siteId,
+            nodeId: target.nodeId,
+            name: target.name,
+            preferences: preference,
+          );
+        }
+      } catch (_) {
+        // A storage failure must leave the start and manual origin available.
+      }
+      if (generation != _generation || isClosed) {
+        _starting = false;
+        return;
+      }
+    }
     emit(
       IndoorNavigationState(
         sessionId: newUuid(),

@@ -10,8 +10,8 @@ import 'package:rumbo_mobile_application/profiles/presentation/views/profile/pro
 import 'package:rumbo_mobile_application/shared/infrastructure/config/api_configuration.dart';
 
 void main() {
-  const labels = ['Evitar escaleras', 'Ruta más simple', 'Indicaciones por voz'];
-  const fields = ['avoidStairs', 'simplerRoute', 'voiceGuidance'];
+  const labels = ['Evitar escaleras', 'Indicaciones por voz'];
+  const fields = ['avoidStairs', 'voiceGuidance'];
   const error = 'No se pudieron actualizar las preferencias.';
   final config = ApiConfiguration(baseUrl: Uri.parse('http://localhost:8080'));
 
@@ -21,10 +21,13 @@ void main() {
         // Mixed values catch accidentally resetting the other preferences.
         final confirmed = <String, bool>{
           'avoidStairs': true,
-          'simplerRoute': false,
+          'simplerRoute': true,
           'voiceGuidance': true,
         };
-        final changed = {...confirmed, fields[index]: !confirmed[fields[index]]!};
+        final changed = {
+          ...confirmed,
+          fields[index]: !confirmed[fields[index]]!,
+        };
         final response = Completer<http.Response>();
         final writes = <http.Request>[];
         final client = MockClient((request) async {

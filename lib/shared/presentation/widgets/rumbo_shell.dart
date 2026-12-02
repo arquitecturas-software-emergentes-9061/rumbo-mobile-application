@@ -34,8 +34,11 @@ class RumboShell extends StatelessWidget {
             BlocSelector<NotificationCenterCubit, NotificationCenterState, int>(
               selector: (state) => state.unread,
               builder: (context, unread) => NavigationBar(
-                selectedIndex: navigationShell.currentIndex,
-                onDestinationSelected: navigationShell.goBranch,
+                selectedIndex: guest && navigationShell.currentIndex >= 3
+                    ? 3
+                    : navigationShell.currentIndex,
+                onDestinationSelected: (index) =>
+                    navigationShell.goBranch(guest && index == 3 ? 4 : index),
                 destinations: [
                   const NavigationDestination(
                     icon: Icon(Icons.home_outlined),
@@ -50,22 +53,23 @@ class RumboShell extends StatelessWidget {
                     icon: Icon(Icons.alt_route),
                     label: 'Ruta',
                   ),
-                  NavigationDestination(
-                    icon: Badge(
-                      isLabelVisible: unread > 0,
-                      label: Text(unread > 99 ? '99+' : '$unread'),
-                      child: const Icon(Icons.notifications_none),
+                  if (!guest)
+                    NavigationDestination(
+                      icon: Badge(
+                        isLabelVisible: unread > 0,
+                        label: Text(unread > 99 ? '99+' : '$unread'),
+                        child: const Icon(Icons.notifications_none),
+                      ),
+                      selectedIcon: Badge(
+                        isLabelVisible: unread > 0,
+                        label: Text(unread > 99 ? '99+' : '$unread'),
+                        child: const Icon(Icons.notifications),
+                      ),
+                      label: 'Avisos',
+                      tooltip: unread == 0
+                          ? 'Notificaciones'
+                          : 'Notificaciones, $unread sin leer',
                     ),
-                    selectedIcon: Badge(
-                      isLabelVisible: unread > 0,
-                      label: Text(unread > 99 ? '99+' : '$unread'),
-                      child: const Icon(Icons.notifications),
-                    ),
-                    label: 'Avisos',
-                    tooltip: unread == 0
-                        ? 'Notificaciones'
-                        : 'Notificaciones, $unread sin leer',
-                  ),
                   const NavigationDestination(
                     icon: Icon(Icons.person_outline),
                     selectedIcon: Icon(Icons.person),

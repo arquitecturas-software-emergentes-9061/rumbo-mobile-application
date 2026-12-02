@@ -7,9 +7,18 @@ import '../domain/profile.dart';
 import '../domain/profile_validation_failure.dart';
 import '../domain/photo_picker.dart';
 import '../domain/route_preferences.dart';
+import 'guest_route_preferences_store.dart';
 
 class ProfileRepository {
-  ProfileRepository(this.client, this.configuration);
+  ProfileRepository(
+    this.client,
+    this.configuration, {
+    this.guestStore,
+    this.isGuest,
+  });
+
+  final GuestRoutePreferencesStore? guestStore;
+  final bool Function()? isGuest;
 
   final http.Client client;
   final ApiConfiguration configuration;
@@ -103,9 +112,15 @@ class ProfileRepository {
     return _parse(response);
   }
 
-  Future<RoutePreferences> preferences() => _preferences();
-  Future<RoutePreferences> savePreferences(RoutePreferences value) =>
-      _preferences(value);
+  Future<RoutePreferences> preferences() =>
+      isGuest?.call() == true ? guestStore!.read() : _preferences();
+
+  Future<RoutePreferences> savePreferences(RoutePreferences value) async {
+    if (isGuest?.call() != true) return _preferences(value);
+    final saved = await guestStore!.save(value);
+    if (isGuest?.call() == true) _savedPreferences.add(saved);
+    return saved;
+  }
 
   Future<RoutePreferences> _preferences([RoutePreferences? value]) async {
     final uri = configuration.baseUrl.resolve(
@@ -124,7 +139,7 @@ class ProfileRepository {
     final stored = RoutePreferences.fromJson(
       jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>,
     );
-    if (value != null) _savedPreferences.add(stored);
+    if (value != null && isGuest?.call() != true) _savedPreferences.add(stored);
     return stored;
   }
 

@@ -145,8 +145,12 @@ void main() {
 
     Future<void> unchanged(Map<String, Object?> saved) async {
       if (find.byType(EditProfileScreen).evaluate().isNotEmpty) {
-        final state = tester.element(find.byType(EditProfileScreen))
-            .read<ProfileCubit>().state as ProfileLoaded;
+        final state =
+            tester
+                    .element(find.byType(EditProfileScreen))
+                    .read<ProfileCubit>()
+                    .state
+                as ProfileLoaded;
         expect(state.profile!.fullName, saved['fullName']);
         expect(state.profile!.phoneNumber, saved['phoneNumber']);
         expect(state.profile!.imageUrl, saved['imageUrl']);
@@ -163,13 +167,17 @@ void main() {
     expect(find.byType(WelcomeScreen), findsOneWidget);
     await tap('Crear cuenta');
     await tester.enterText(find.byType(TextFormField).at(0), 'Ana Torres');
-    await tester.enterText(find.byType(TextFormField).at(1), 'ana@example.test');
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'ana@example.test',
+    );
     await tester.enterText(find.byType(TextFormField).at(2), 'Password1');
     await tester.tap(find.byType(Checkbox));
     await tap('CREAR CUENTA →');
-    expect(server.requests.where(
-      (r) => r.url.path == '/api/v1/auth/sign-in',
-    ).length, 1);
+    expect(
+      server.requests.where((r) => r.url.path == '/api/v1/auth/sign-in').length,
+      1,
+    );
     expect(storage.values.toString(), contains('refresh-login'));
     expect(storage.values.toString(), isNot(contains('access-login')));
     expect(find.text('Bienvenido a Rumbo'), findsOneWidget);
@@ -183,8 +191,8 @@ void main() {
     }
     expect(server.preferences, {
       'avoidStairs': true,
-      'simplerRoute': true,
-      'voiceGuidance': false,
+      'simplerRoute': false,
+      'voiceGuidance': true,
       'configured': true,
     });
     await tap('Inicio');
@@ -205,9 +213,13 @@ void main() {
     expect(server.refreshes, 1);
     expect(find.byType(WelcomeScreen), findsNothing);
     expect(
-      server.requests.skip(beforeReopen).any(
-        (r) => r.url.path.endsWith('sign-in') || r.url.path.endsWith('sign-up'),
-      ),
+      server.requests
+          .skip(beforeReopen)
+          .any(
+            (r) =>
+                r.url.path.endsWith('sign-in') ||
+                r.url.path.endsWith('sign-up'),
+          ),
       isFalse,
     );
     await tap('Perfil');
@@ -216,9 +228,10 @@ void main() {
     expect(find.text('ana@example.test'), findsOneWidget);
     expect(find.text('Configura tus preferencias de ruta.'), findsNothing);
     expect(
-      tester.widgetList<SwitchListTile>(find.byType(SwitchListTile))
+      tester
+          .widgetList<SwitchListTile>(find.byType(SwitchListTile))
           .map((tile) => tile.value),
-      [true, true, false],
+      [true, true],
     );
 
     await tap('Editar perfil');
